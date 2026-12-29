@@ -18,8 +18,8 @@ function mixString(h: number, s: string): number {
 }
 
 const numBuf = new ArrayBuffer(8);
-const numAsFloat = new Float64Array(numBuf);
-const numAsInt = new Int32Array(numBuf);
+export const numAsFloat = new Float64Array(numBuf);
+export const numAsInt = new Int32Array(numBuf);
 
 function hashNumber(h: number, val: number): number {
     numAsFloat[0] = val + 0;
