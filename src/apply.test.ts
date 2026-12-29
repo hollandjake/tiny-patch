@@ -194,6 +194,31 @@ describe("Extended Spec", () => {
             });
             expect(Object.keys((result as any).qux)).toEqual(["corge", "thud"]);
         });
+        describe("long runs of renames without preserving order", () => {
+            const target = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, i]));
+            const renames = Object.keys(target).map((key): Op => ({
+                op: "move",
+                from: `/o/${key}`,
+                path: `/o/n_${key}`,
+            }));
+
+            test("appends the new keys in the order of the patch", () => {
+                const patch = [...renames.slice(10).reverse(), ...renames.slice(0, 5)];
+                const result = apply({ o: target }, patch) as { o: Record<string, Json> };
+                const expected = [
+                    ...Array.from({ length: 5 }, (_, i) => `"k${i + 5}":${i + 5}`),
+                    ...Array.from({ length: 40 }, (_, i) => `"n_k${49 - i}":${49 - i}`),
+                    ...Array.from({ length: 5 }, (_, i) => `"n_k${i}":${i}`),
+                ];
+                expect(JSON.stringify(result.o)).toBe(`{${expected.join()}}`);
+                expect(Object.keys(target)).toHaveLength(50);
+            });
+
+            test("a rename that fails part way through still throws", () => {
+                const patch: Op[] = [...renames, { op: "move", from: "/o/k0", path: "/o/z" }];
+                expect(() => apply({ o: target }, patch)).toThrow("Value required at path: 'o,k0'");
+            });
+        });
         describe("runs of renames within one object", () => {
             const move = (from: string, path: string): Op => ({ op: "move", from, path });
             const base = { a: 1, b: 2, c: 3, d: 4 };
@@ -270,6 +295,76 @@ describe("Extended Spec", () => {
                 ],
             ])("%s", ([, target, patch, expected]) => {
                 expect(JSON.stringify(apply(target, patch, { preserveKeyOrder: true }))).toBe(expected);
+            });
+
+            const add = (path: string, value: Json): Op => ({ op: "add", path, value });
+            test.for<[string, Json, Op[], string, string]>([
+                [
+                    "a new key",
+                    base,
+                    [move("/a", "/x"), add("/n", 9), move("/b", "/y")],
+                    '{"x":1,"y":2,"c":3,"d":4,"n":9}',
+                    '{"c":3,"d":4,"x":1,"n":9,"y":2}',
+                ],
+                [
+                    "a new key that is renamed next",
+                    base,
+                    [move("/a", "/x"), add("/n", 9), move("/n", "/m"), move("/b", "/y")],
+                    '{"x":1,"y":2,"c":3,"d":4,"m":9}',
+                    '{"c":3,"d":4,"x":1,"m":9,"y":2}',
+                ],
+                [
+                    "a freed key",
+                    base,
+                    [move("/a", "/x"), add("/a", 9), move("/b", "/y"), move("/a", "/z")],
+                    '{"x":1,"y":2,"c":3,"d":4,"z":9}',
+                    '{"c":3,"d":4,"x":1,"y":2,"z":9}',
+                ],
+                [
+                    "an existing key",
+                    base,
+                    [move("/a", "/x"), add("/b", 9), move("/b", "/y")],
+                    '{"x":1,"y":9,"c":3,"d":4}',
+                    '{"c":3,"d":4,"x":1,"y":9}',
+                ],
+                [
+                    "a key added by the run",
+                    base,
+                    [move("/a", "/x"), add("/x", 9), move("/b", "/y")],
+                    '{"x":9,"y":2,"c":3,"d":4}',
+                    '{"c":3,"d":4,"x":9,"y":2}',
+                ],
+                [
+                    "integer-like, empty and - keys",
+                    base,
+                    [move("/a", "/7"), add("/", 8), add("/-", 9), add("/5", 0), move("/b", "/y")],
+                    '{"5":0,"7":1,"y":2,"c":3,"d":4,"":8,"-":9}',
+                    '{"5":0,"7":1,"c":3,"d":4,"":8,"-":9,"y":2}',
+                ],
+                [
+                    "a key inside a renamed value",
+                    { a: { k: 1 }, b: 2 },
+                    [move("/a", "/x"), add("/x/n", 9), move("/b", "/y")],
+                    '{"x":{"k":1,"n":9},"y":2}',
+                    '{"x":{"k":1,"n":9},"y":2}',
+                ],
+            ])("adding %s between renames", ([, target, patch, ordered, unordered]) => {
+                const padding = Array.from({ length: 40 }, (): Op => ({ op: "test", path: "/zz", value: 0 }));
+                const run = (ops: Op[], preserveKeyOrder: boolean) =>
+                    JSON.stringify(apply(target, ops, { preserveKeyOrder }));
+                expect(run(patch, true)).toBe(ordered);
+                expect(run(patch, false)).toBe(unordered);
+                expect(run([add("/zz", 0), ...padding, { op: "remove", path: "/zz" }, ...patch], false)).toBe(
+                    unordered,
+                );
+            });
+
+            test("does not share an added value with the patch", () => {
+                const value = { deep: [1] };
+                const patch = [move("/a", "/x"), add("/n", value), move("/b", "/y")];
+                const result = apply(base, patch, { preserveKeyOrder: true }) as { n: Json };
+                expect(result.n).toEqual(value);
+                expect(result.n).not.toBe(value);
             });
 
             test("keeps an own __proto__ key", () => {

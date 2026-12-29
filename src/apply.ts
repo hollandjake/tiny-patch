@@ -15,12 +15,24 @@ export interface ApplyOptions {
     preserveKeyOrder?: boolean;
 }
 
+interface Run {
+    renames: Map<string, string> | undefined;
+    keys: string[];
+    values: Json[];
+    last: number;
+}
+
+const UNORDERED_RUN_MIN_PATCH = 32;
+
 export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, options?: ApplyOptions): Json | undefined {
     const maxiPatch = maximize(patch);
     const numPatches = maxiPatch.length;
 
     const preserveKeyOrder = options?.preserveKeyOrder ?? false;
-    const renames = preserveKeyOrder && numPatches > 1 ? new Map<string, string>() : undefined;
+    const run: Run | undefined =
+        numPatches > (preserveKeyOrder ? 1 : UNORDERED_RUN_MIN_PATCH)
+            ? { renames: preserveKeyOrder ? new Map() : undefined, keys: [], values: [], last: 0 }
+            : undefined;
 
     let result = target as Json | undefined;
     let i = 0;
@@ -47,11 +59,8 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
                 result = replace(result, op.path, op.value);
                 break;
             case "move":
-                result = move(result, op.from, op.path, preserveKeyOrder, renames, maxiPatch, i);
-                if (renames !== undefined && renames.size > 0) {
-                    i += renames.size;
-                    renames.clear();
-                }
+                result = move(result, op.from, op.path, preserveKeyOrder, run, maxiPatch, i);
+                if (run !== undefined && run.last > i) i = run.last;
                 break;
             case "copy":
                 result = copy(result, op.from, op.path);
@@ -125,32 +134,57 @@ function replace(target: Json | undefined, path: string, value: Json): Json | un
     return target;
 }
 
-function collectRenames(
-    renames: Map<string, string>,
+function collectRun(
+    run: Run,
     parent: JsonObject,
     fromKey: string,
     toKey: string,
-    to: string,
+    path: string,
     patch: Maxi.Patch,
     index: number,
 ): void {
-    const prefix = to.slice(0, to.lastIndexOf("/") + 1);
+    const { renames, keys, values } = run;
+    const prefix = path.slice(0, path.lastIndexOf("/") + 1);
 
     let added: Set<string> | undefined;
     for (let i = index + 1, l = patch.length; i < l; i++) {
         const op = patch[i];
-        if (op.op !== "move") return;
-        const nextFrom = siblingKey(op.from, prefix);
-        const nextTo = siblingKey(op.path, prefix);
-        if (nextFrom === undefined || nextTo === undefined) return;
-        if (nextFrom >= "0" && nextFrom < ":") return;
-        if (!hasOwn(parent, nextFrom) || parent[nextFrom] === undefined) return;
-        if (nextFrom === fromKey || renames.has(nextFrom)) return;
-        added ??= new Set([toKey]);
-        if (hasOwn(parent, nextTo) || added.has(nextTo)) return;
-        renames.set(nextFrom, nextTo);
-        added.add(nextTo);
+        if (op.op !== "move" && op.op !== "add") return;
+        const to = siblingKey(op.path, prefix);
+        if (to === undefined || hasOwn(parent, to)) return;
+        if (renames !== undefined) {
+            added ??= new Set([toKey]);
+            if (added.has(to)) return;
+        }
+
+        if (op.op === "add") {
+            keys.push(to);
+            values.push(deepClone(op.value));
+        } else {
+            const from = siblingKey(op.from, prefix);
+            if (from === undefined || !hasOwn(parent, from)) return;
+            const value = parent[from];
+            if (value === undefined) return;
+            if (renames === undefined) {
+                keys.push(to);
+                values.push(value);
+                delete parent[from];
+            } else {
+                if (from >= "0" && from < ":") return;
+                if (from === fromKey || renames.has(from)) return;
+                renames.set(from, to);
+            }
+        }
+        added?.add(to);
+        run.last = i;
     }
+}
+
+function finishRun({ renames, keys, values }: Run, parent: JsonObject): void {
+    for (let i = 0, l = keys.length; i < l; i++) parent[keys[i]] = values[i];
+    keys.length = 0;
+    values.length = 0;
+    renames?.clear();
 }
 
 function siblingKey(pointer: string, prefix: string): string | undefined {
@@ -164,7 +198,7 @@ function move(
     from: string,
     to: string,
     preserveKeyOrder: boolean,
-    renames: Map<string, string> | undefined,
+    run: Run | undefined,
     patch: Maxi.Patch,
     index: number,
 ): Json | undefined {
@@ -185,13 +219,14 @@ function move(
         ) {
             if (fromKey === toKey) return target;
 
-            if (renames !== undefined) collectRenames(renames, fromParent, fromKey, toKey, to, patch, index);
+            if (run !== undefined) collectRun(run, fromParent, fromKey, toKey, to, patch, index);
 
-            const others = renames?.size ? renames : undefined;
+            const others = run?.renames?.size ? run.renames : undefined;
             const renamed: JsonObject = {};
             for (const key in fromParent) {
                 setOwn(renamed, key === fromKey ? toKey : (others?.get(key) ?? key), fromParent[key]);
             }
+            if (run !== undefined) finishRun(run, renamed);
 
             const [grandParent, grandKey] = evaluatePointer(fromTokens.slice(0, -1), target);
             if (grandKey === undefined) return renamed;
@@ -205,6 +240,19 @@ function move(
 
     const [toParent, toKey] = evaluatePointer(toTokens, fromKey === undefined ? undefined : target);
     if (toKey === undefined) return fromValue;
+
+    if (
+        run !== undefined &&
+        fromKey !== undefined &&
+        fromParent === toParent &&
+        !Array.isArray(toParent) &&
+        !hasOwn(toParent, toKey)
+    ) {
+        collectRun(run, toParent, fromKey, toKey, to, patch, index);
+        toParent[toKey] = fromValue;
+        finishRun(run, toParent);
+        return target;
+    }
 
     addAt(toTokens, toParent, toKey, fromValue);
     return target;
