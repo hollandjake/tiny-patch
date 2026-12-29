@@ -76,6 +76,11 @@ const largeArrayScenarios = {
     "similar comments, 5 removed": { oldVal: comments, newVal: comments.filter((_, i) => i % 40 !== 7) },
     "large array, first moved to last": { oldVal: rows, newVal: [...rows.slice(1), rows[0]] },
     "large array, 30 removed": { oldVal: rows, newVal: rows.filter(({ id }) => id % 33 !== 1) },
+    "large array, 3 removed (shared)": { oldVal: rows, newVal: rows.filter(({ id }) => id % 333 !== 100) },
+    "large array, every 5th edited (parsed)": {
+        oldVal: rows,
+        newVal: rows.map(({ id, name }) => ({ id, name: id % 5 === 0 ? "edited" : name })),
+    },
     "large array, reversed": { oldVal: rows, newVal: [...rows].reverse() },
     "large array, one edit (shared)": { oldVal: rows, newVal: withOneEdit },
     "large array, one edit (parsed)": { oldVal: rows, newVal: structuredClone(withOneEdit) },

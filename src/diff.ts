@@ -123,9 +123,10 @@ function recordUnchangedArrays(unchanged: Unchanged, hashCtx: HashContext): void
     if (unchanged.arrays.length === 0) return;
 
     for (const { path, values, changed } of unchanged.arrays) {
+        let next = 0;
         for (let i = 0, l = values.length; i < l; i++) {
-            if (!changed.includes(i))
-                recordUnchanged(unchanged, cachedHash(values[i], hashCtx), `${path}/${i}`, values[i]);
+            if (i === changed[next]) next++;
+            else recordUnchanged(unchanged, cachedHash(values[i], hashCtx), `${path}/${i}`, values[i]);
         }
     }
     unchanged.arrays = [];
@@ -446,105 +447,178 @@ function generateArrayDiff(
     while (start < shorter && deepEqualsOnce(oldJson[start], newJson[start], hashCtx)) start++;
     if (start === oldJson.length && start === newJson.length) return;
 
-    if (diffFewChanges(oldJson, newJson, start, unchanged, patches, path, hashCtx)) return;
-
-    const arrayPatches = transformArray(oldJson, newJson, unchanged, path, hashCtx);
-    for (let i = 0, l = arrayPatches.length; i < l; i++) {
-        patches.push(arrayPatches[i] as PendingOp);
+    const canAlign = hashCtx.hash === hash;
+    let oldEnd = oldJson.length;
+    let newEnd = newJson.length;
+    while (canAlign && Math.min(oldEnd, newEnd) > start && Math.max(oldEnd, newEnd) > start + 1) {
+        if (!deepEqualsOnce(oldJson[oldEnd - 1], newJson[newEnd - 1], hashCtx)) break;
+        oldEnd--;
+        newEnd--;
     }
+
+    if (canAlign && oldEnd === start + 1 && newEnd === start + 1) {
+        diffElement(oldJson[start], newJson[start], unchanged, patches, `${path}/${start}`, hashCtx);
+        unchanged.arrays.push({ path, values: newJson, changed: [start] });
+        return;
+    }
+
+    const changes = canAlign ? findChanges(oldJson, newJson, start, oldEnd, newEnd, hashCtx) : undefined;
+    if (changes === undefined || mayMoveOrCopy(oldJson, newJson, changes, hashCtx)) {
+        const arrayPatches = transformArray(oldJson, newJson, changes, unchanged, path, hashCtx);
+        for (let i = 0, l = arrayPatches.length; i < l; i++) {
+            patches.push(arrayPatches[i] as PendingOp);
+        }
+        return;
+    }
+
+    const changed: number[] = [];
+    for (const { op, source, index } of changes) {
+        const elementPath = `${path}/${index}`;
+        if (op !== "remove") changed.push(index);
+        if (op === "remove") patches.push({ op, path: elementPath });
+        else if (op === "add") patches.push({ op, value: deepClone<Json>(newJson[index]), path: elementPath });
+        else diffElement(oldJson[source], newJson[index], unchanged, patches, elementPath, hashCtx);
+    }
+    unchanged.arrays.push({ path, values: newJson, changed });
 }
 
-const MAX_EDITED_ELEMENTS = 8;
-
-function diffFewChanges(
-    oldJson: MaybeReadonly<JsonArray>,
-    newJson: MaybeReadonly<JsonArray>,
-    start: number,
+function diffElement(
+    from: MaybeReadonly<Json>,
+    to: MaybeReadonly<Json>,
     unchanged: Unchanged,
     patches: PendingOp[],
     path: string,
     hashCtx: HashContext,
+): void {
+    if (typeof from !== "object" || from === null || typeof to !== "object" || to === null) {
+        patches.push({ op: "replace", value: deepClone<Json>(to), path });
+        return;
+    }
+    const nested: PendingOp[] = [];
+    generateDiff(from, to, unchanged, nested, path, hashCtx);
+    for (const op of nested) patches.push(op);
+}
+
+type Change = { op: "add" | "remove" | "replace"; source: number; index: number };
+
+const MAX_SHIFT = 4;
+const MAX_PAIRWISE_CHANGES = 8;
+
+function findChanges(
+    oldJson: MaybeReadonly<JsonArray>,
+    newJson: MaybeReadonly<JsonArray>,
+    start: number,
+    oldEnd: number,
+    newEnd: number,
+    hashCtx: HashContext,
+): Change[] {
+    const changes: Change[] = [];
+    let source = start;
+    let index = start;
+    let replaced = 0;
+    while (source < oldEnd || index < newEnd) {
+        const oldLeft = oldEnd - source;
+        const newLeft = newEnd - index;
+        let op: Change["op"] = oldLeft === 0 ? "add" : newLeft === 0 ? "remove" : "replace";
+        if (op === "replace") {
+            const canShift = replaced <= 2 + index / 4;
+            if ((canShift || oldLeft === newLeft) && deepEqualsOnce(oldJson[source], newJson[index], hashCtx)) {
+                source++;
+                index++;
+                continue;
+            }
+            if (canShift) op = findShift(oldJson, newJson, source, index, oldLeft, newLeft);
+            if (op === "replace") replaced++;
+        }
+        changes.push({ op, source, index });
+        if (op !== "add") source++;
+        if (op !== "remove") index++;
+    }
+    return changes;
+}
+
+function findShift(
+    oldJson: MaybeReadonly<JsonArray>,
+    newJson: MaybeReadonly<JsonArray>,
+    source: number,
+    index: number,
+    oldLeft: number,
+    newLeft: number,
+): Change["op"] {
+    if (oldLeft === newLeft && oldLeft <= MAX_SHIFT * 2) return "replace";
+    for (let shift = 1; shift <= MAX_SHIFT; shift++) {
+        const isAdded = shift < newLeft && isSameElement(oldJson[source], newJson[index + shift]);
+        if (isAdded && newLeft >= oldLeft) return "add";
+        if (shift < oldLeft && isSameElement(oldJson[source + shift], newJson[index])) return "remove";
+        if (isAdded) return "add";
+        if (oldLeft === newLeft && shift === 1 && startsEqual(oldJson[source], newJson[index])) return "replace";
+        if (oldLeft === newLeft && isSameElement(oldJson[source + 1], newJson[index + 1])) return "replace";
+    }
+    return "replace";
+}
+
+function mayMoveOrCopy(
+    oldJson: MaybeReadonly<JsonArray>,
+    newJson: MaybeReadonly<JsonArray>,
+    changes: Change[],
+    hashCtx: HashContext,
 ): boolean {
-    const growth = newJson.length - oldJson.length;
-    if (hashCtx.hash !== hash || growth > 1 || growth < -1) return false;
-
-    const changed = [start];
-    const oldOffset = growth === 1 ? -1 : 0;
-    const newOffset = growth === -1 ? -1 : 0;
-    for (let i = start + 1, l = Math.max(oldJson.length, newJson.length); i < l; i++) {
-        if (deepEqualsOnce(oldJson[i + oldOffset], newJson[i + newOffset], hashCtx)) continue;
-        const areMostEdited = changed.length > 2 + (i - start) / 4;
-        if (growth !== 0 || areMostEdited || changed.length === MAX_EDITED_ELEMENTS) return false;
-        changed.push(i);
+    const created = changes.filter(({ op }) => op !== "remove");
+    if (created.length > MAX_PAIRWISE_CHANGES) {
+        if (created.some(({ op }) => op === "add")) return true;
+        const seen = new Set<unknown>();
+        const isRepeated = (value: MaybeReadonly<Json>): boolean =>
+            seen.size === seen.add(typeof value === "object" ? cachedHash(value, hashCtx) | 0 : value).size;
+        return changes.some(
+            ({ op, source, index }) => isRepeated(oldJson[source]) || (op === "replace" && isRepeated(newJson[index])),
+        );
     }
 
-    if (growth === 0 && changed.length > 1) {
-        for (const index of changed) {
-            for (const other of changed)
-                if (other !== index && isSameElement(newJson[other], oldJson[index])) return false;
-        }
+    for (const change of created) {
+        const value = newJson[change.index];
+        for (const other of changes)
+            if (other !== change && other.op !== "add" && isSameElement(value, oldJson[other.source])) return true;
+        for (let i = 0, l = change.op === "add" ? newJson.length : 0; i < l; i++)
+            if (i !== change.index && isSameElement(value, newJson[i])) return true;
     }
-
-    for (const index of changed) {
-        for (let i = 0, l = newJson.length; i < l; i++) {
-            if (i === index) continue;
-            if (growth !== 1 && isSameElement(newJson[i], oldJson[index])) return false;
-            if (growth !== -1 && isSameElement(newJson[i], newJson[index])) return false;
-        }
-    }
-
-    for (const index of changed) {
-        const elementPath = `${path}/${index}`;
-        const removed = oldJson[index];
-        const added = newJson[index];
-        if (growth === -1) {
-            patches.push({ op: "remove", path: elementPath });
-        } else if (growth === 1) {
-            patches.push({ op: "add", value: deepClone<Json>(added), path: elementPath });
-        } else if (typeof removed === "object" && removed !== null && typeof added === "object" && added !== null) {
-            const nested: PendingOp[] = [];
-            generateDiff(removed, added, unchanged, nested, elementPath, hashCtx);
-            for (const op of nested) patches.push(op);
-        } else {
-            patches.push({ op: "replace", value: deepClone<Json>(added), path: elementPath });
-        }
-    }
-
-    unchanged.arrays.push({ path, values: newJson, changed: growth === -1 ? [] : changed });
-    return true;
+    return false;
 }
 
 function isSameElement(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {
+    return startsEqual(a, b) !== false && deepEquals(a, b);
+}
+
+function startsEqual(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean | undefined {
     if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
     for (const key in a) {
         const value = a[key as never] as Json;
-        if (typeof value !== "object" && value !== b[key as never]) return false;
-        break;
+        return typeof value === "object" ? undefined : value === b[key as never];
     }
-    return deepEquals(a, b);
+    return undefined;
 }
 
 function transformArray(
     oldJson: MaybeReadonly<JsonArray>,
     newJson: MaybeReadonly<JsonArray>,
+    changes: Change[] | undefined,
     unchanged: Unchanged,
     path: string,
     hashCtx: HashContext,
 ): PendingOp[] {
-    const oldSorted = sortedHashArray(oldJson, hashCtx);
-    const newSorted = sortedHashArray(newJson, hashCtx);
-
     const sources = new Int32Array(newJson.length).fill(-1);
     const targets = new Int32Array(oldJson.length).fill(-1);
-    const firstEqual = matchElements(oldSorted, newSorted, sources, targets);
+    if (changes !== undefined) matchRuns(newJson, changes, sources, targets);
+    const aligned = sources.slice();
+
+    const oldSorted = sortedHashArray(oldJson, hashCtx, targets);
+    const hasAdded = changes?.some(({ op }) => op === "add");
+    const newSorted = sortedHashArray(newJson, hashCtx, hasAdded ? undefined : sources);
+    let firstEqual = matchElements(oldSorted, newSorted, sources, targets);
+    if (newSorted.length < newJson.length && sources.includes(-1))
+        firstEqual = matchElements([], sortedHashArray(newJson, hashCtx), sources, targets);
 
     const patches: PendingOp[] = [];
-    const diffElement = (from: MaybeReadonly<Json>, index: number): void => {
-        const nested: PendingOp[] = [];
-        generateDiff(from, newJson[index], unchanged, nested, `${path}/${index}`, hashCtx);
-        for (const op of nested) patches.push(op);
-    };
-
+    const changed: number[] = [];
     const waiting = new WaitingElements(sources, targets);
 
     for (let index = 0, l = newJson.length; index < l; index++) {
@@ -553,20 +627,17 @@ function transformArray(
         const elementPath = `${path}/${index}`;
 
         if (source === -1) {
+            changed.push(index);
             const first = waiting.first();
             const copied = firstEqual[index];
 
             if (first !== -1 && targets[first] === -1) {
-                const removed = oldJson[first];
                 waiting.take(first);
-                if (typeof removed === "object" && removed !== null && typeof value === "object" && value !== null) {
-                    diffElement(removed, index);
-                } else {
-                    patches.push({ op: "replace", value: deepClone<Json>(value), path: elementPath });
-                }
+                diffElement(oldJson[first], value, unchanged, patches, elementPath, hashCtx);
             } else if (copied < index && canCopy(newJson[copied], value, unchanged, hashCtx)) {
                 patches.push({ op: "copy", from: `${path}/${copied}`, path: elementPath });
-                if (!deepEqualsOnce(newJson[copied], value, hashCtx)) diffElement(newJson[copied], index);
+                if (!deepEqualsOnce(newJson[copied], value, hashCtx))
+                    diffElement(newJson[copied], value, unchanged, patches, elementPath, hashCtx);
             } else {
                 patches.push({ op: "add", value: deepClone<Json>(value), path: elementPath });
             }
@@ -589,7 +660,8 @@ function transformArray(
 
         const offset = waiting.take(source);
         if (offset > 0) patches.push({ op: "move", from: `${path}/${index + offset}`, path: elementPath });
-        if (!deepEqualsOnce(oldJson[source], value, hashCtx)) diffElement(oldJson[source], index);
+        if (aligned[index] === -1 && !deepEqualsOnce(oldJson[source], value, hashCtx))
+            diffElement(oldJson[source], value, unchanged, patches, elementPath, hashCtx);
     }
 
     for (let first = waiting.first(); first !== -1; first = waiting.first()) {
@@ -597,12 +669,32 @@ function transformArray(
         patches.push({ op: "remove", path: `${path}/${newJson.length}` });
     }
 
-    recordUnchangedArrays(unchanged, hashCtx);
-    for (const { hash: valueHash, index, value } of newSorted) {
-        if (sources[index] !== -1) recordUnchanged(unchanged, valueHash, `${path}/${index}`, value as Json);
-    }
+    unchanged.arrays.push({ path, values: newJson, changed });
 
     return patches;
+}
+
+function matchRuns(
+    newJson: MaybeReadonly<JsonArray>,
+    changes: Change[],
+    sources: Int32Array,
+    targets: Int32Array,
+): void {
+    let source = 0;
+    let index = 0;
+    for (let i = 0; i <= changes.length; i++) {
+        const change = changes[i];
+        const end = change?.index ?? sources.length;
+        for (; index > 0 && index < end && isSameElement(newJson[index - 1], newJson[index]); index++) source++;
+        const isRun = index === 0 || end === sources.length || end - index > 1;
+        for (; index < end; index++, source++) {
+            if (!isRun) continue;
+            sources[index] = source;
+            targets[source] = index;
+        }
+        if (change?.op !== "add") source++;
+        if (change?.op !== "remove") index++;
+    }
 }
 
 function matchElements<T>(
@@ -625,7 +717,7 @@ function matchElements<T>(
         const oldStart = i;
         while (i < oldSorted.length && oldSorted[i].hash === wanted) oldGroups[oldSorted[i++].index] = first;
 
-        if (i - oldStart === 1 && j - newStart === 1) {
+        if (i - oldStart === 1 && j - newStart === 1 && sources[first] === -1) {
             sources[first] = oldSorted[oldStart].index;
             targets[oldSorted[oldStart].index] = first;
         } else if (i > oldStart) {
