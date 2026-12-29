@@ -300,7 +300,7 @@ function generateObjectDiff(
         const previousIndex = findValueInPatch(newVal, patches);
         const previous = previousIndex !== -1 ? patches[previousIndex] : undefined;
 
-        if (previous !== undefined && previous.op === "remove") {
+        if (previous !== undefined && previous.op === "remove" && canDelayRemove(previousIndex, patches)) {
             const oldPath = previous.path;
             patches.splice(previousIndex, 1);
             patches.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
@@ -316,6 +316,34 @@ function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, patches: Pe
         if ("value" in p && p.value === newValue) return i;
     }
     return -1;
+}
+
+// Turning a "remove" into a "move" delays the removal until the end of the patch. That is only correct
+// when no operation in between relies on it having happened, or changes where the value sits.
+function canDelayRemove(removeIndex: number, patches: PendingOp[]): boolean {
+    const removedPath = (patches[removeIndex] as PendingOp).path;
+
+    for (let i = removeIndex + 1, l = patches.length; i < l; i++) {
+        const p = patches[i] as PendingOp;
+        if (affectsPath(p.path, removedPath) || ("from" in p && affectsPath(p.from, removedPath))) return false;
+    }
+    return true;
+}
+
+// Whether an operation on `path` can involve something that contains `removedPath`
+function affectsPath(path: string, removedPath: string): boolean {
+    if (removedPath.startsWith(`${path}/`)) return true;
+
+    // Adding or removing an array element shifts its siblings. Object keys can look like indices too,
+    // in which case this is merely stricter than necessary.
+    const parentEnd = path.lastIndexOf("/") + 1;
+    const first = path.charCodeAt(parentEnd);
+    return (
+        first >= 48 /* '0' */ &&
+        first <= 57 /* '9' */ &&
+        removedPath.startsWith(path.slice(0, parentEnd)) &&
+        removedPath.indexOf("/", parentEnd) !== -1
+    );
 }
 
 type ArrOp = "add" | "remove" | "move" | "replace" | "copy";
@@ -346,7 +374,8 @@ function generateArrayDiff(
     if (oldJson.length === 0 && newJson.length === 0) return;
 
     if (oldJson.length === 0) {
-        patches.push({ op: "add", path, value: deepClone<Json>(newJson) });
+        // Not "add": when the parent is itself an array, that would insert a new element
+        patches.push({ op: "replace", path, value: deepClone<Json>(newJson) });
         return;
     }
 
@@ -379,6 +408,8 @@ function transformArray(
     // scanned linearly beats a Map's setup cost at this scale.
     const arrUnchanged: ArrPatch[] = [];
     const arrtmp: PendingOp[] = [];
+    // Elements found on both sides, only recorded as unchanged once this array is finished
+    const matched: typeof ySorted = [];
 
     let i = 0;
     let j = 0;
@@ -392,7 +423,7 @@ function transformArray(
                     arrPatch.push({ op: "add", value: y.value, index: y.index, hash: y.hash });
                     j++;
                 } else if (x.hash === y.hash) {
-                    recordUnchanged(unchanged, x.hash, `${path}/${y.index}`, y.value as Json);
+                    matched.push(y);
                     arrPatch.push({
                         op: "move",
                         value: y.value,
@@ -575,6 +606,10 @@ function transformArray(
 
         m++;
     }
+
+    // These paths are the final positions, which other elements of this array can't copy from while
+    // it is still being patched.
+    for (const y of matched) recordUnchanged(unchanged, y.hash, `${path}/${y.index}`, y.value as Json);
 
     return arrtmp;
 }
