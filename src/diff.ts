@@ -131,8 +131,9 @@ function generateUnchanged(
     if (typeof oldJson !== typeof newJson) return;
 
     // Array unchanged-tracking happens inline during the array diff itself (see transformArray),
-    // since it needs the per-element hashes computed there.
-    if (Array.isArray(oldJson) && Array.isArray(newJson)) return;
+    // since it needs the per-element hashes computed there. When only one side is an array the
+    // whole value gets replaced, so nothing inside it counts as unchanged.
+    if (Array.isArray(oldJson) || Array.isArray(newJson)) return;
 
     if (typeof oldJson === "object" && oldJson !== null && typeof newJson === "object" && newJson !== null) {
         try {
@@ -177,7 +178,10 @@ function generateDiff(
     path: string,
     hashCtx: HashContext,
 ): void {
-    if (Array.isArray(oldJson) && Array.isArray(newJson)) {
+    const isOldArray = Array.isArray(oldJson);
+    const isNewArray = Array.isArray(newJson);
+
+    if (isOldArray && isNewArray) {
         try {
             generateArrayDiff(oldJson, newJson, unchanged, patches, path, hashCtx);
         } catch (e) {
@@ -187,7 +191,15 @@ function generateDiff(
         return;
     }
 
-    if (typeof oldJson === "object" && oldJson !== null && typeof newJson === "object" && newJson !== null) {
+    // When only one side is an array there are no members to compare, so the value is replaced below
+    if (
+        !isOldArray &&
+        !isNewArray &&
+        typeof oldJson === "object" &&
+        oldJson !== null &&
+        typeof newJson === "object" &&
+        newJson !== null
+    ) {
         try {
             generateObjectDiff(
                 oldJson as MaybeReadonly<JsonObject>,
