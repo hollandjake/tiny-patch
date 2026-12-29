@@ -5,7 +5,7 @@ import { Chart, Legend, LinearScale, LineElement, PointElement, ScatterControlle
 import { Canvas } from "skia-canvas";
 import si from "systeminformation";
 import type { Results } from "./runner.ts";
-import { BASELINE, SOURCES } from "./sources.ts";
+import { SOURCES } from "./sources.ts";
 
 Chart.register(ScatterController, LinearScale, PointElement, LineElement, Title, Tooltip, Legend);
 
@@ -34,8 +34,6 @@ This document outlines the performance of the different available algorithms aga
 ## Results
 
 Documented below is the performance of the different available algorithms against each dataset
-
-Version 1.2.0 of tiny-patch is measured in the same run, to show how it has changed since. Differences of less than about 10% are noise.
 
 `);
 
@@ -107,7 +105,7 @@ function mean(values: number[]): number {
 }
 
 async function generateChart(title: string, unit: string, series: Series[], outPath: string) {
-    const KEYS = Object.keys(series[0].results).filter((library) => library !== "rfc6902" && library !== BASELINE);
+    const KEYS = Object.keys(series[0].results).filter((library) => library !== "rfc6902");
     const isComparison = series.length > 1;
 
     const canvas = new Canvas(100 * KEYS.length, 400);

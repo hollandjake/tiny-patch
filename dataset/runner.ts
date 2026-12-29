@@ -13,8 +13,7 @@ import rfc6902 from "rfc6902";
 // @ts-expect-error
 import hashToNum from "string-hash";
 import * as tinypatch from "tiny-patch";
-import * as baseline from "tiny-patch-baseline";
-import { BASELINE, SOURCES } from "./sources.ts";
+import { SOURCES } from "./sources.ts";
 
 hashObject.hash = (obj: unknown) => hashToNum(JSON.stringify(obj));
 
@@ -26,7 +25,6 @@ type Algorithm = (a: any, b: any) => tinypatch.Patch;
 const ALGORITHMS: Record<string, Algorithm> = {
     "tiny-patch": (a, b) => tinypatch.diff(a, b),
     "tiny-patch (minified)": (a, b) => tinypatch.diff(a, b, { transform: "minify" }),
-    [BASELINE]: (a, b) => baseline.diff(a, b),
     JDR: (a, b) => jdr.diff(a, b),
     jiff: (a, b) => jiff.diff(a, b, { invertible: false }),
     "Fast-JSON-Patch": (a, b) => jsonpatch.compare(a, b) as any[],
