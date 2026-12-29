@@ -76,6 +76,59 @@ describe("diff of deeply nested arrays", () => {
         ]);
     });
 
+    test("finds a rename at every level", () => {
+        const wrap = (depth: number, key: string) => {
+            let value: Json = { [key]: 0.5 };
+            for (let i = 1; i < depth; i++) value = { child: value, [key]: i };
+            return value;
+        };
+        const from = wrap(100, "old");
+        const to = wrap(100, "new");
+        const patch = diff(from, to);
+
+        expect(patch).toHaveLength(100);
+        expect(patch.every(({ op }) => op === "move")).toBe(true);
+        expect(patch[0]).toEqual({
+            op: "move",
+            from: `${"/child".repeat(99)}/old`,
+            path: `${"/child".repeat(99)}/new`,
+        });
+        expect(apply(from, patch)).toEqual(to);
+    });
+
+    test.for([10, 100])("moves values from %i objects into one", (count) => {
+        const entries = <T>(f: (i: number) => [string, T]) =>
+            Object.fromEntries(Array.from({ length: count }, (_, i) => f(i)));
+        const from: Json = { all: {}, ...entries((i) => [`o${i}`, { v: i + 0.5 }]) };
+        const to: Json = { all: entries((i) => [`n${i}`, i + 0.5]), ...entries((i) => [`o${i}`, {}]) };
+        const patch = diff(from, to);
+
+        expect(patch).toHaveLength(count);
+        expect(patch).toContainEqual({ op: "move", from: "/o3/v", path: "/all/n3" });
+        expect(apply(from, patch)).toEqual(to);
+    });
+
+    test("does not move a value out of an array element or parent that changed later", () => {
+        const flags = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`k${i}`, i]));
+        const from: Json = { all: {}, list: { "0": { deep: { v: 0.5 } } }, parent: { v: 1.5 }, flags };
+        const to: Json = { all: { a: 0.5, b: 1.5 }, list: { "0": {} }, parent: 7, flags: {} };
+        const patch = diff(from, to);
+
+        expect(patch.length).toBeGreaterThan(32);
+        expect(apply(from, patch)).toEqual(to);
+    });
+
+    test("takes repeated values in order, also after some were moved", () => {
+        const keys = (prefix: string, count: number) =>
+            Object.fromEntries(Array.from({ length: count }, (_, i) => [`${prefix}${i}`, true]));
+        const from: Json = { a: {}, b: { x: {}, ...keys("old", 60) } };
+        const to: Json = { a: keys("moved", 20), b: { x: keys("inner", 20), ...keys("new", 20) } };
+        const patch = diff(from, to);
+
+        expect(patch.filter(({ op }) => op === "move")).toHaveLength(60);
+        expect(apply(from, patch)).toEqual(to);
+    });
+
     test.for([3000, 50_000])("round-trips %i levels, deeper than the call stack", (depth) => {
         const from = nest(depth, [0], ["old"], []);
         const to = nest(depth, [1], ["new"], [1]);
