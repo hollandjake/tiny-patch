@@ -6,6 +6,7 @@ import { type Maxi, type Mini, minify } from "./patch";
 import { encodeSegment } from "./pointer";
 import type { Json, JsonArray, JsonObject, MaybeReadonly } from "./types";
 import { hasOwn } from "./utils";
+import { ValueMap } from "./valueMap";
 
 export interface DiffOptions {
     /**
@@ -112,11 +113,11 @@ function findUnchanged(unchanged: Unchanged, hashValue: number): UnchangedMatch 
         unchanged.lookups++;
         i = hashes.indexOf(hashValue);
     } else {
-        if (unchanged.firstByHash === undefined) unchanged.firstByHash = new Map();
+        if (unchanged.firstByHash === undefined) unchanged.firstByHash = new ValueMap();
         const firstByHash = unchanged.firstByHash;
         for (; unchanged.indexed < hashes.length; unchanged.indexed++) {
             const h = hashes[unchanged.indexed] as number;
-            if (!firstByHash.has(h)) firstByHash.set(h, unchanged.indexed);
+            if (firstByHash.get(h) === undefined) firstByHash.set(h, unchanged.indexed);
         }
         i = Number.isNaN(hashValue) ? undefined : firstByHash.get(hashValue);
     }
@@ -295,8 +296,8 @@ function generateObjectDiff(
             generateDiff(oldValue, newValue, unchanged, patches, `${path}/${encodeSegment(oldKey)}`, hashCtx);
         } else {
             removed = true;
-            if (unchanged.removed === undefined) unchanged.removed = new Set();
-            unchanged.removed.add(oldValue);
+            if (unchanged.removed === undefined) unchanged.removed = new ValueMap();
+            unchanged.removed.set(oldValue, true);
             patches.ops.push({ op: "remove", path: `${path}/${encodeSegment(oldKey)}`, value: oldValue });
         }
     }
@@ -324,7 +325,7 @@ function generateObjectDiff(
             }
         }
 
-        const oldPath = unchanged.removed?.has(newVal) ? takeRemoved(newVal, unchanged, patches) : undefined;
+        const oldPath = unchanged.removed?.get(newVal) ? takeRemoved(newVal, unchanged, patches) : undefined;
         if (oldPath !== undefined) {
             patches.ops.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
         } else {
@@ -357,7 +358,7 @@ function takeRemoved(
 }
 
 function indexPatch(unchanged: Unchanged, ops: PendingOp[]): PatchIndex {
-    unchanged.patchIndex ??= { byValue: new Map(), parents: [], path: "", node: createPathNode(0, undefined) };
+    unchanged.patchIndex ??= { byValue: new ValueMap(), parents: [], path: "", node: createPathNode(0, undefined) };
     const index = unchanged.patchIndex;
     const { byValue, parents } = index;
 
@@ -412,7 +413,7 @@ function indexPath(path: string, position: number, isRemove: boolean, index: Pat
     let node = findNearestNode(path, end, index);
     while (node.length < end) {
         const to = path.indexOf("/", node.length + 1);
-        const segment = path.slice(node.length + 1, to);
+        const segment = path.slice(node.length, to);
         let child = node.children?.get(segment);
         if (child === undefined) {
             if (!isRemove) break;
@@ -427,7 +428,7 @@ function indexPath(path: string, position: number, isRemove: boolean, index: Pat
     if (node.length < end) return undefined;
 
     if (isDigit(path.charCodeAt(end + 1))) node.lastIndexed = position;
-    const changed = node.children?.get(path.slice(end + 1));
+    const changed = node.children?.get(path.slice(end));
     if (changed !== undefined) changed.last = position;
     return node;
 }
@@ -638,9 +639,13 @@ function mayMoveOrCopy(
         if (created.some(({ op }) => op === "add")) return true;
         const repeats = findRepeatByKey(oldJson, newJson, changes);
         if (repeats !== undefined) return repeats;
-        const seen = new Set<unknown>();
-        const isRepeated = (value: MaybeReadonly<Json>): boolean =>
-            seen.size === seen.add(typeof value === "object" ? cachedHash(value, hashCtx) | 0 : value).size;
+        const seen = new ValueMap<true>();
+        const isRepeated = (value: MaybeReadonly<Json>): boolean => {
+            const key = typeof value === "object" ? cachedHash(value, hashCtx) | 0 : value;
+            if (seen.get(key)) return true;
+            seen.set(key, true);
+            return false;
+        };
         return changes.some(
             ({ op, source, index }) => isRepeated(oldJson[source]) || (op === "replace" && isRepeated(newJson[index])),
         );
@@ -669,7 +674,7 @@ function findRepeatByKey(
 
     let reads = changes.length * MAX_KEY_READS;
     for (const key in first) {
-        const owners = new Map<unknown, number>();
+        const owners = new ValueMap<number>();
         let i = 0;
         for (; i < changes.length * 2 && reads > 0; i++) {
             const { op, source, index } = changes[i >> 1];
@@ -1029,9 +1034,9 @@ type Unchanged = UnchangedList & {
     roots: [MaybeReadonly<Json | undefined>, MaybeReadonly<Json | undefined>] | undefined;
     arrays: { path: string; values: MaybeReadonly<JsonArray>; changed: number[] }[];
     lookups: number;
-    firstByHash: Map<number, number> | undefined;
+    firstByHash: ValueMap<number> | undefined;
     indexed: number;
-    removed: Set<unknown> | undefined;
+    removed: ValueMap<true> | undefined;
     editedCopies: Set<unknown> | undefined;
     patchIndex: PatchIndex | undefined;
 };
@@ -1047,7 +1052,7 @@ type PathNode = {
 };
 
 type PatchIndex = {
-    byValue: Map<unknown, { positions: number[]; first: number; next: number[] | undefined }>;
+    byValue: ValueMap<{ positions: number[]; first: number; next: number[] | undefined }>;
     parents: (PathNode | undefined)[];
     path: string;
     node: PathNode;
