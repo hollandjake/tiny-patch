@@ -49,9 +49,7 @@ export function diff(
 ): Maxi.Patch | Mini.Patch {
     const hashCtx: HashContext = { hash: options?.hash ?? hash, cache: new WeakMap() };
 
-    const unchanged: Unchanged = { paths: [], hashes: [], values: [] };
-    generateUnchanged(oldJson, newJson, unchanged, "", hashCtx);
-
+    const unchanged: Unchanged = { paths: [], hashes: [], values: [], roots: [oldJson, newJson] };
     const pendingPatch: PendingOp[] = [];
     generateDiff(oldJson, newJson, unchanged, pendingPatch, "", hashCtx);
 
@@ -86,6 +84,23 @@ function findUnchanged(unchanged: Unchanged, hashValue: number): UnchangedMatch 
         }
     }
     return undefined;
+}
+
+function gatherUnchanged(unchanged: Unchanged, hashCtx: HashContext): void {
+    if (unchanged.roots === undefined) return;
+
+    const gathered: Unchanged = { paths: [], hashes: [], values: [], roots: undefined };
+    generateUnchanged(unchanged.roots[0], unchanged.roots[1], gathered, "", hashCtx);
+
+    const { paths, hashes, values } = unchanged;
+    for (let i = 0, l = paths.length; i < l; i++) {
+        recordUnchanged(gathered, hashes[i] as number, paths[i] as string, values[i] as MaybeReadonly<Json>);
+    }
+
+    unchanged.paths = gathered.paths;
+    unchanged.hashes = gathered.hashes;
+    unchanged.values = gathered.values;
+    unchanged.roots = undefined;
 }
 
 function generateUnchanged(
@@ -143,6 +158,8 @@ function generateDiff(
     path: string,
     hashCtx: HashContext,
 ): void {
+    if (oldJson === newJson) return;
+
     const isOldArray = Array.isArray(oldJson);
     const isNewArray = Array.isArray(newJson);
 
@@ -218,7 +235,9 @@ function generateObjectDiff(
         const oldValue = oldJson[oldKey];
 
         if (hasOwn(newJson, oldKey)) {
-            generateDiff(oldValue, newJson[oldKey], unchanged, patches, `${path}/${encodeSegment(oldKey)}`, hashCtx);
+            const newValue = newJson[oldKey];
+            if (oldValue === newValue) continue;
+            generateDiff(oldValue, newValue, unchanged, patches, `${path}/${encodeSegment(oldKey)}`, hashCtx);
         } else {
             removed = true;
             patches.push({ op: "remove", path: `${path}/${encodeSegment(oldKey)}`, value: oldValue });
@@ -232,6 +251,8 @@ function generateObjectDiff(
         if (hasOwn(oldJson, newKey)) continue;
 
         const newVal = newJson[newKey];
+
+        gatherUnchanged(unchanged, hashCtx);
 
         if (unchanged.hashes.length > 0) {
             const match = findUnchanged(unchanged, cachedHash(newVal, hashCtx));
@@ -534,4 +555,9 @@ function findCopyInArray(hash: number, applied: AppliedOp[], arrUnchanged: Hashe
 type PendingOp =
     Maxi.AddOp | (Maxi.RemoveOp & { value?: MaybeReadonly<Json> }) | Maxi.ReplaceOp | Maxi.MoveOp | Maxi.CopyOp;
 
-type Unchanged = { paths: string[]; hashes: number[]; values: MaybeReadonly<Json>[] };
+type Unchanged = {
+    paths: string[];
+    hashes: number[];
+    values: MaybeReadonly<Json>[];
+    roots: [MaybeReadonly<Json | undefined>, MaybeReadonly<Json | undefined>] | undefined;
+};
