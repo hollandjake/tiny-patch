@@ -15,6 +15,8 @@ describe("diff between an array and an object", () => {
         [{ a: [] }, { a: {} }],
         [{ a: { x: 1 } }, { a: [1] }],
         [[[]], [{}]],
+        [[{}], [[]]],
+        [{ a: {} }, { a: [] }],
         [
             [{ 0: 1 }, 5],
             [5, [1]],
@@ -37,5 +39,33 @@ describe("diff between an array and an object", () => {
     test("produces a single replace of the container", ({ expect }) => {
         expect(diff([1, 2], { a: 1 })).toEqual([{ op: "replace", path: "", value: { a: 1 } }]);
         expect(diff({ a: { x: 1 }, b: 1 }, { a: [1], b: 1 })).toEqual([{ op: "replace", path: "/a", value: [1] }]);
+    });
+});
+
+describe("diff of containers inside arrays", () => {
+    test.for([
+        // An empty array inside an array is filled, not pushed aside by a new element
+        [[[]], [[1]]],
+        [
+            [[], "b"],
+            [[null], "b"],
+        ],
+        [{ a: [[], [1]] }, { a: [[2], [1]] }],
+        // A changed element can't copy from a sibling that hasn't reached its final position yet
+        [
+            [{}, null, { x: "c" }],
+            [{ x: null, y: "b" }, "b", null, "a"],
+        ],
+        [
+            [{ y: 3, z: null, k: "a" }, null],
+            [{ x: null }, 3, null, [null, 2]],
+        ],
+        // A removed value can't be moved later when its container was copied in the meantime
+        [
+            { a: [], b: [{ k: 1 }] },
+            { a: [], b: [{}, {}], c: 1 },
+        ],
+    ] as [Json, Json][])("%j -> %j round-trips", ([oldJson, newJson], { expect }) => {
+        expect(apply(oldJson, diff(oldJson, newJson))).toEqual(newJson);
     });
 });
