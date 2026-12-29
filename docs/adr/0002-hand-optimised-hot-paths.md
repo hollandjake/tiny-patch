@@ -7,6 +7,7 @@ Speed is a goal of this library, so some code is less idiomatic than it could be
 - **Hash order:** arrays are sorted as indices into a `Uint32Array` of hashes (5-10% faster than sorting objects). It has to be unsigned, or large hashes would sort as negative numbers.
 - **Numbers:** hashed from their two 32-bit halves through a shared buffer (9x faster than hashing their text). `-0` is stored as `0`, because the two are equal.
 - **Pointers:** segments are scanned once for `~` and `/` before escaping (2x faster for short keys), and `replaceAll` with a string beat a regex by 25-30%.
-- **Early exits:** `deepEquals` returns at once for the same reference, and `diff` compares two arrays before hashing them, because most nested arrays in real documents are unchanged.
+- **Early exits:** `deepEquals` and `diff` return at once for the same reference, and `diff` compares two arrays before hashing them, because most nested arrays in real documents are unchanged. Object members are checked before their path is built.
+- **Copy sources:** `diff` gathers and hashes unchanged values only when an object gains a key (about 3x faster for parsed documents that gain none). Values already recorded from arrays go after them, so the source does not depend on when this happens.
 - **Small lists:** unchanged paths are kept in arrays and searched in order, because there are too few of them to repay a `Map`.
 - **Own keys:** `hasOwnProperty.call` was faster than `Object.hasOwn` and `in` on JavaScriptCore.

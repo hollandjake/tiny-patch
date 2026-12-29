@@ -2,7 +2,7 @@
 
 `deepClone`, `deepEquals` and `hash` recurse, and switch to an explicit stack only for the subtree where the call stack overflows. Recursion was faster for every realistic input (20-45% for `hash`), but overflows on deep documents. Catching the `RangeError` at each level keeps the fast path and still handles any depth that fits in memory.
 
-`diff` has no iterative version. A subtree that overflows is replaced as a whole, and its siblings still get a detailed diff.
+`diff` has no iterative version. A subtree that overflows is replaced as a whole, and its siblings still get a detailed diff. Unchanged values are gathered from wherever the first added key is, so in very deep documents fewer copies may be found. The patch is still correct.
 
 ## Consequences
 

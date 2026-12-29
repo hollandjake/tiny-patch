@@ -40,9 +40,19 @@ const scenarios = {
     },
 } satisfies Record<string, { oldVal: Json; newVal: Json }>;
 
+const records = Object.fromEntries(
+    Array.from({ length: 1000 }, (_, i) => [`k${i}`, { id: i, name: `user ${i}`, tags: ["a", "b"] }]),
+);
+const edited = { ...records, k500: { ...records.k500, name: "edited" } };
+
+const largeMapScenarios = {
+    "edit in large map (shared)": { oldVal: records, newVal: edited },
+    "edit in large map (parsed)": { oldVal: records, newVal: structuredClone(edited) },
+} satisfies Record<string, { oldVal: Json; newVal: Json }>;
+
 const bench = withCodSpeed(new Bench({ name: "diff" }));
 
-Object.entries(scenarios).forEach(([action, { oldVal, newVal }]) => {
+Object.entries({ ...scenarios, ...largeMapScenarios }).forEach(([action, { oldVal, newVal }]) => {
     bench.add(action, () => {
         diff(oldVal, newVal);
     });

@@ -174,7 +174,7 @@ describe("diff - deep recursion safety", () => {
     test("replaces an array where the stack overflows", () => {
         function makeDeepArray(leaf: Json): Json {
             let arr: Json = [leaf, "sibling"];
-            for (let i = 0; i < depth; i++) arr = [arr, i];
+            for (let i = 0; i < 1000; i++) arr = [arr, i];
             return arr;
         }
 
@@ -184,6 +184,22 @@ describe("diff - deep recursion safety", () => {
         const patch = runWithLittleStack(() => diff(a, b));
         expectReplacedPartWay(patch, "/0");
         expect(deepEquals(apply(a, patch), b)).toBe(true);
+    });
+
+    test("patches correctly when the stack overflows near the only added key", () => {
+        const nest = (leaf: Json): Json => {
+            let value = leaf;
+            for (let i = 0; i < 1000; i++) value = { same: { i }, next: value };
+            return value;
+        };
+        const a = nest({ x: 1 });
+        const b = nest({ x: 1, added: { i: 0 } });
+
+        expect(deepEquals(apply(a, diff(a, b)), b)).toBe(true);
+        for (const freeShare of [0.05, 0.2, 0.5]) {
+            const patch = runWithLittleStack(() => diff(a, b), freeShare);
+            expect(deepEquals(apply(a, patch), b)).toBe(true);
+        }
     });
 
     test("diffs a deep structure down to the leaf when the stack is large enough", () => {
@@ -561,5 +577,59 @@ describe("readonly support", () => {
         expect(addOp.value).toEqual({ x: 2 });
 
         expect(b).toEqual({ child: { x: 1 } });
+    });
+});
+
+describe("unchanged values", () => {
+    test("does not look inside a value that is the same reference on both sides", () => {
+        const untouchable = new Proxy<JsonObject>(
+            {},
+            {
+                ownKeys() {
+                    throw new Error("looked inside a shared value");
+                },
+            },
+        );
+        expect(diff(untouchable, untouchable)).toEqual([]);
+        expect(diff({ shared: untouchable, a: 1 }, { shared: untouchable, a: 2 })).toEqual([
+            { op: "replace", path: "/a", value: 2 },
+        ]);
+    });
+
+    test("only hashes unchanged values once an added key needs a copy source", () => {
+        const hashed: Json[] = [];
+        const options = {
+            hash: (val: Json) => {
+                hashed.push(val);
+                return hash(val);
+            },
+        };
+
+        diff({ a: 1, b: { c: 1 }, d: 1 }, { a: 2, b: { c: 1 } }, options);
+        expect(hashed).toEqual([]);
+
+        const patch = diff({ a: 1, b: { c: 1 } }, { a: 2, b: { c: 1 }, d: { c: 1 } }, options);
+        expect(patch).toEqual([
+            { op: "replace", path: "/a", value: 2 },
+            { op: "copy", from: "/b", path: "/d" },
+        ]);
+        expect(hashed).toEqual([{ c: 1 }, { c: 1 }]);
+    });
+
+    test("prefers a copy source outside an array, even when the array was diffed first", () => {
+        const x = { id: "x" };
+        const patch = diff({ source: x, list: [x, 1] }, { source: x, list: [x, 2], added: x });
+        expect(patch).toEqual([
+            { op: "replace", path: "/list/1", value: 2 },
+            { op: "copy", from: "/source", path: "/added" },
+        ]);
+    });
+
+    test("still copies from an array element when nothing else matches", () => {
+        const x = { id: "x" };
+        expect(diff({ list: [x, 1] }, { list: [x, 2], added: x })).toEqual([
+            { op: "replace", path: "/list/1", value: 2 },
+            { op: "copy", from: "/list/0", path: "/added" },
+        ]);
     });
 });
