@@ -18,7 +18,7 @@ export function decodePointer(ptr: string): string[] {
 
 export function decodeSegment(str: string) {
     if (str.indexOf("~") !== -1) {
-        return str.replaceAll("~1", "/").replaceAll("~0", "~");
+        return str.replace(/~1/g, "/").replace(/~0/g, "~");
     }
     return str;
 }
@@ -42,8 +42,8 @@ export function encodeSegment(str: string) {
     }
     if (!hasTilde && !hasSlash) return str;
 
-    if (hasTilde) str = str.replaceAll("~", "~0");
-    if (hasSlash) str = str.replaceAll("/", "~1");
+    if (hasTilde) str = str.replace(/~/g, "~0");
+    if (hasSlash) str = str.replace(/\//g, "~1");
     return str;
 }
 
