@@ -350,18 +350,24 @@ describe("diff - array positions around the replay limit", () => {
     });
 });
 
-describe("diff - array copy lookups around the scan limit", () => {
-    test.each([30, 31, 32, 33, 34, 100])("copies the first placed match after %i other additions", (count) => {
-        const added = Array.from({ length: count }, (_, i) => i);
-        const oldJson = ["kept"];
-        const newJson = ["kept", ...added, "kept", "kept", 0];
-
-        expect(diff(oldJson, newJson)).toEqual([
-            ...added.map((value, i) => ({ op: "add" as const, path: `/${i + 1}`, value })),
-            { op: "copy", from: "/0", path: `/${count + 1}` },
-            { op: "copy", from: `/${count + 1}`, path: `/${count + 2}` },
-            { op: "copy", from: "/1", path: `/${count + 3}` },
+describe("diff - copies inside an array", () => {
+    test("copies from the first equal element", () => {
+        expect(diff(["kept"], ["kept", 0, 1, "kept", "kept", 0])).toEqual([
+            { op: "add", path: "/1", value: 0 },
+            { op: "add", path: "/2", value: 1 },
+            { op: "copy", from: "/0", path: "/3" },
+            { op: "copy", from: "/0", path: "/4" },
+            { op: "copy", from: "/1", path: "/5" },
         ]);
+    });
+
+    test("adds an element instead of copying a different one that shares its hash", () => {
+        const [a, b] = [
+            { x: 1, y: 1 },
+            { x: 2, y: 2 },
+        ];
+        expect(hash(a)).toBe(hash(b));
+        expect(diff([a, 0], [a, 0, 1, a, b, b])).not.toContainEqual({ op: "copy", from: "/0", path: "/4" });
     });
 });
 
@@ -379,31 +385,89 @@ describe("diff - array move with a real hash collision", () => {
     });
 });
 
-describe("diff - array positions settle from the start", () => {
+describe("diff - array patches are as short as possible", () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, id) => ({ id, name: `user ${id}` }));
+    const moved = <T>(array: T[], from: number, to: number) => array.toSpliced(from, 1).toSpliced(to, 0, array[from]);
+
     function* arraysUpTo(length: number, values: Json[]): Generator<Json[]> {
         yield [];
         if (length === 0) return;
         for (const rest of arraysUpTo(length - 1, values)) for (const value of values) yield [value, ...rest];
     }
 
+    test.each([
+        [0, 19],
+        [19, 0],
+        [3, 12],
+        [12, 3],
+        [7, 8],
+    ])("moving one element from %i to %i is one operation", (from, to) => {
+        const a = rows(20);
+        const patch = diff(a, moved(a, from, to));
+        expect(patch).toHaveLength(1);
+        expect(patch[0].op).toBe("move");
+        expect(apply(a, patch)).toEqual(moved(a, from, to));
+    });
+
+    test("swapping two elements is two moves", () => {
+        const a = rows(20);
+        const b = a.with(2, a[15]).with(15, a[2]);
+        const patch = diff(a, b);
+        expect(patch.map((op) => op.op)).toEqual(["move", "move"]);
+        expect(apply(a, patch)).toEqual(b);
+    });
+
+    test.each([2, 5, 10])("removing %i scattered elements takes one operation each", (count) => {
+        const a = rows(50);
+        const b = a.filter(({ id }) => id % 5 !== 1 || id >= count * 5);
+        expect(diff(a, b)).toEqual(
+            Array.from({ length: count }, (_, i): Maxi.Op => ({ op: "remove", path: `/${1 + i * 4}` })),
+        );
+    });
+
+    test("combines moves, removals, additions and edits", () => {
+        const a = rows(10);
+        const b = moved(a, 0, 8).filter(({ id }) => id !== 4);
+        b[2] = { ...b[2], name: "edited" };
+        b.push({ id: 10, name: "added" });
+        const patch = diff(a, b);
+        expect(patch.map((op) => op.op).sort()).toEqual(["add", "move", "remove", "replace"]);
+        expect(apply(a, patch)).toEqual(b);
+    });
+
     test.for([
         ["different hashes", {}],
         ["one hash for everything", { hash: () => 1 }],
         ["two hashes for three values", { hash: (val: Json) => (val === "a" ? 1 : 2) }],
-    ] as [string, DiffOptions][])("for every pair of short arrays, with %s", ([, options]) => {
+    ] as [string, DiffOptions][])("round-trips every pair of short arrays, with %s", ([, options]) => {
         const arrays = [...arraysUpTo(4, ["a", "b", "c"])];
 
         for (const a of arrays) {
             for (const b of arrays) {
                 const patch = diff(a, b, options);
                 if (!deepEquals(apply(a, patch), b)) throw new Error(`${JSON.stringify([a, b])} does not round-trip`);
-
-                for (const op of patch) {
-                    if (op.op === "move" && Number(op.from.slice(1)) <= Number(op.path.slice(1))) {
-                        throw new Error(`${JSON.stringify([a, b])} moves an element that was already in place`);
-                    }
-                }
             }
+        }
+    });
+
+    test("reorders every permutation with the fewest moves", () => {
+        const permutations = (values: number[]): number[][] =>
+            values.length === 0
+                ? [[]]
+                : values.flatMap((value, i) => permutations(values.toSpliced(i, 1)).map((rest) => [value, ...rest]));
+        const longestIncreasing = (values: number[]) => {
+            const lengths = values.map(() => 1);
+            values.forEach((value, i) => {
+                for (let j = 0; j < i; j++) if (values[j] < value) lengths[i] = Math.max(lengths[i], lengths[j] + 1);
+            });
+            return Math.max(...lengths);
+        };
+
+        const a = [0, 1, 2, 3, 4, 5];
+        for (const b of permutations(a)) {
+            const patch = diff(a, b);
+            if (!deepEquals(apply(a, patch), b)) throw new Error(`${b} does not round-trip`);
+            if (patch.length !== a.length - longestIncreasing(b)) throw new Error(`${b} takes ${patch.length} moves`);
         }
     });
 });
@@ -540,7 +604,7 @@ describe("diff - custom hash option", () => {
         ];
         const idArrB = [
             { id: 3, v: 1000 },
-            { id: 3, v: 1001 },
+            { id: 2, v: 1001 },
         ];
 
         const patch = diff(idArrA, idArrB, { hash: byId });

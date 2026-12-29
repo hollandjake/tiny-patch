@@ -357,18 +357,6 @@ function affectsPath(path: string, removedPath: string): boolean {
     );
 }
 
-type HashedChange = { value: MaybeReadonly<Json>; index: number; hash: number };
-
-type PlannedOp =
-    | ({ op: "add" } & HashedChange)
-    | { op: "remove"; value: MaybeReadonly<Json>; index: number }
-    | ({ op: "move"; from: number; valueOld: MaybeReadonly<Json> } & HashedChange);
-
-type AppliedOp =
-    | ({ op: "insert" | "replace" } & HashedChange)
-    | { op: "remove"; value: MaybeReadonly<Json>; index: number; patchIndex: number }
-    | ({ op: "move"; from: number; patchIndex: number } & HashedChange);
-
 function generateArrayDiff(
     oldJson: MaybeReadonly<JsonArray>,
     newJson: MaybeReadonly<JsonArray>,
@@ -474,278 +462,238 @@ function transformArray(
     path: string,
     hashCtx: HashContext,
 ): PendingOp[] {
-    const xSorted = sortedHashArray(oldJson, hashCtx);
-    const ySorted = sortedHashArray(newJson, hashCtx);
+    const oldSorted = sortedHashArray(oldJson, hashCtx);
+    const newSorted = sortedHashArray(newJson, hashCtx);
 
-    const planned: PlannedOp[] = [];
-    const applied: AppliedOp[] = [];
-    const arrUnchanged: HashedChange[] = [];
-    const arrtmp: PendingOp[] = [];
-    const matched: typeof ySorted = [];
+    const sources = new Int32Array(newJson.length).fill(-1);
+    const targets = new Int32Array(oldJson.length).fill(-1);
+    const firstEqual = new Int32Array(newJson.length);
+    const matched: typeof newSorted = [];
 
-    let i = 0;
-    let j = 0;
+    for (let i = 0, j = 0; j < newSorted.length; j++) {
+        const { hash: wanted, index } = newSorted[j];
+        const isRepeated = j > 0 && newSorted[j - 1].hash === wanted;
+        firstEqual[index] = isRepeated ? firstEqual[newSorted[j - 1].index] : index;
 
-    while (i < xSorted.length) {
-        while (j < ySorted.length) {
-            const x = xSorted[i];
-            const y = ySorted[j];
-            if (x !== undefined) {
-                if (x.hash > y.hash) {
-                    planned.push({ op: "add", value: y.value, index: y.index, hash: y.hash });
-                    j++;
-                } else if (x.hash === y.hash) {
-                    matched.push(y);
-                    planned.push({
-                        op: "move",
-                        value: y.value,
-                        valueOld: x.value,
-                        from: x.index,
-                        index: y.index,
-                        hash: y.hash,
-                    });
-                    i++;
-                    j++;
-                } else {
-                    planned.push({ op: "remove", index: x.index, value: x.value });
-                    i++;
-                }
-            } else {
-                planned.push({ op: "add", value: y.value, index: y.index, hash: y.hash });
-                j++;
-            }
-        }
-
-        if (i < xSorted.length) {
-            const x = xSorted[i];
-            planned.push({ op: "remove", index: x.index, value: x.value });
+        while (i < oldSorted.length && oldSorted[i].hash < wanted) i++;
+        if (i < oldSorted.length && oldSorted[i].hash === wanted) {
+            sources[index] = oldSorted[i].index;
+            targets[oldSorted[i].index] = index;
+            matched.push(newSorted[j]);
             i++;
         }
     }
 
-    if (planned.length <= PLANNED_OPS_INSERTION_SORT_THRESHOLD) {
-        insertionSortPlannedOps(planned);
-    } else {
-        planned.sort(comparePlannedOps);
+    const patches: PendingOp[] = [];
+    const diffElement = (from: MaybeReadonly<Json>, index: number): void => {
+        const nested: PendingOp[] = [];
+        generateDiff(from, newJson[index], unchanged, nested, `${path}/${index}`, hashCtx);
+        for (const op of nested) patches.push(op);
+    };
+
+    const waiting = new WaitingElements(sources, targets);
+
+    for (let index = 0, l = newJson.length; index < l; index++) {
+        const source = sources[index];
+        const value = newJson[index];
+        const elementPath = `${path}/${index}`;
+
+        if (source === -1) {
+            const first = waiting.first();
+            const copied = firstEqual[index];
+
+            if (first !== -1 && targets[first] === -1) {
+                const removed = oldJson[first];
+                waiting.take(first);
+                if (typeof removed === "object" && removed !== null && typeof value === "object" && value !== null) {
+                    diffElement(removed, index);
+                } else {
+                    patches.push({ op: "replace", value: deepClone<Json>(value), path: elementPath });
+                }
+            } else if (copied < index && (hashCtx.hash !== hash || deepEqualsOnce(newJson[copied], value, hashCtx))) {
+                patches.push({ op: "copy", from: `${path}/${copied}`, path: elementPath });
+                if (!deepEqualsOnce(newJson[copied], value, hashCtx)) diffElement(newJson[copied], index);
+            } else {
+                patches.push({ op: "add", value: deepClone<Json>(value), path: elementPath });
+            }
+            continue;
+        }
+
+        let first = waiting.first();
+        while (first !== source) {
+            if (targets[first] === -1) {
+                if (waiting.isMoving(source)) break;
+                waiting.take(first);
+                patches.push({ op: "remove", path: elementPath });
+            } else {
+                const offset = waiting.postpone(first);
+                if (offset === -1) break;
+                patches.push({ op: "move", from: elementPath, path: `${path}/${index + offset}` });
+            }
+            first = waiting.first();
+        }
+
+        const offset = waiting.take(source);
+        if (offset > 0) patches.push({ op: "move", from: `${path}/${index + offset}`, path: elementPath });
+        if (!deepEqualsOnce(oldJson[source], value, hashCtx)) diffElement(oldJson[source], index);
     }
 
-    let positions: PositionTree | undefined;
-    let copies: CopyIndex | undefined;
-    let copyLookups = 0;
-
-    for (let m = 0, l = planned.length; m < l; m++) {
-        const current = planned[m];
-        const prev = applied[applied.length - 1] as AppliedOp | undefined;
-
-        switch (current.op) {
-            case "add": {
-                const { value, index, hash } = current;
-                const newPath = `${path}/${index}`;
-
-                if (prev?.op === "remove" && prev.index === index && prev.patchIndex === arrtmp.length - 1) {
-                    applied.pop();
-                    arrtmp.pop();
-                    applied.push({ op: "replace", value, index, hash });
-                    if (
-                        typeof prev.value === "object" &&
-                        prev.value !== null &&
-                        typeof value === "object" &&
-                        value !== null
-                    ) {
-                        const nested: PendingOp[] = [];
-                        generateDiff(prev.value, value, unchanged, nested, newPath, hashCtx);
-                        arrtmp.push(...nested);
-                    } else {
-                        arrtmp.push({ op: "replace", value: deepClone<Json>(value), path: newPath });
-                    }
-                    break;
-                }
-
-                const copyMatch =
-                    copyLookups++ < COPY_SCAN_LIMIT
-                        ? findCopyInArray(hash, applied, arrUnchanged)
-                        : (copies ??= new CopyIndex(applied, arrUnchanged)).find(hash);
-                if (copyMatch !== undefined) {
-                    arrtmp.push({ op: "copy", from: `${path}/${copyMatch.index}`, path: newPath });
-                    if (!deepEqualsOnce(copyMatch.value, value, hashCtx)) {
-                        generateDiff(copyMatch.value, value, unchanged, arrtmp, newPath, hashCtx);
-                    }
-                } else {
-                    arrtmp.push({ op: "add", value: deepClone<Json>(value), path: newPath });
-                }
-                applied.push({ op: "insert", value, index, hash });
-                break;
-            }
-            case "remove": {
-                let index =
-                    applied.length <= REPLAY_LIMIT
-                        ? currentIndex(current.index, applied)
-                        : (positions ??= new PositionTree(oldJson.length, planned)).currentIndex(current.index, m);
-
-                if (
-                    prev?.op === "move" &&
-                    prev.from === index &&
-                    prev.from === prev.index + 1 &&
-                    prev.patchIndex === arrtmp.length - 1
-                ) {
-                    index = prev.index;
-                    applied.pop();
-                    arrtmp.pop();
-                }
-
-                applied.push({ op: "remove", value: current.value, index, patchIndex: arrtmp.length });
-                arrtmp.push({ op: "remove", path: `${path}/${index}` });
-                break;
-            }
-            case "move": {
-                const { value, valueOld, index, hash } = current;
-                const from =
-                    applied.length <= REPLAY_LIMIT
-                        ? currentIndex(current.from, applied)
-                        : (positions ??= new PositionTree(oldJson.length, planned)).currentIndex(current.from, m);
-                const newPath = `${path}/${index}`;
-                const isEqual = deepEqualsOnce(valueOld, value, hashCtx);
-
-                if (index === from) {
-                    if (isEqual) {
-                        arrUnchanged.push(current);
-                    } else {
-                        const nested: PendingOp[] = [];
-                        generateDiff(valueOld, value, unchanged, nested, newPath, hashCtx);
-                        arrtmp.push(...nested);
-                    }
-                    break;
-                }
-
-                applied.push({ op: "move", value, index, hash, from, patchIndex: arrtmp.length });
-                arrtmp.push({ op: "move", from: `${path}/${from}`, path: newPath });
-                if (!isEqual) generateDiff(valueOld, value, unchanged, arrtmp, newPath, hashCtx);
-                break;
-            }
-        }
+    for (let first = waiting.first(); first !== -1; first = waiting.first()) {
+        waiting.take(first);
+        patches.push({ op: "remove", path: `${path}/${newJson.length}` });
     }
 
     recordUnchangedArrays(unchanged, hashCtx);
     for (const y of matched) recordUnchanged(unchanged, y.hash, `${path}/${y.index}`, y.value as Json);
 
-    return arrtmp;
+    return patches;
 }
 
-function currentIndex(oldIndex: number, applied: AppliedOp[]): number {
-    let index = oldIndex;
+class WaitingElements {
+    declare private next: number;
+    declare private readonly size: number;
+    declare private readonly slots: Slots | undefined;
 
-    for (let i = 0, l = applied.length; i < l; i++) {
-        const other = applied[i];
-        switch (other.op) {
-            case "insert":
-                index++;
-                break;
-            case "remove":
-                if (index > other.index) index--;
-                break;
-            case "move":
-                if (index < other.from) index++;
-                break;
+    constructor(sources: Int32Array, targets: Int32Array) {
+        const moving = findMovingElements(sources, targets);
+        this.next = 0;
+        this.size = targets.length;
+        this.slots = moving === undefined ? undefined : new Slots(sources, targets, moving);
+    }
+
+    first(): number {
+        if (this.slots !== undefined) return this.slots.first();
+        return this.next < this.size ? this.next : -1;
+    }
+
+    take(element: number): number {
+        if (this.slots !== undefined) return this.slots.take(element);
+        this.next++;
+        return 0;
+    }
+
+    isMoving(element: number): boolean {
+        return this.slots !== undefined && this.slots.moving[element] === 1;
+    }
+
+    postpone(element: number): number {
+        return this.slots === undefined ? -1 : this.slots.postpone(element);
+    }
+}
+
+class Slots {
+    declare private next: number;
+    declare private readonly size: number;
+    declare private readonly elements: Int32Array;
+    declare private readonly slotOf: Int32Array;
+    declare private readonly laterSlotOf: Int32Array;
+    declare private readonly isFilled: Uint8Array;
+    declare private readonly filledCounts: Int32Array;
+    declare readonly moving: Uint8Array;
+
+    constructor(sources: Int32Array, targets: Int32Array, moving: Uint8Array) {
+        const count = targets.length;
+        const elements = new Int32Array(count * 2);
+        const slotOf = new Int32Array(count);
+        const laterSlotOf = new Int32Array(count).fill(-1);
+        const isFilled = new Uint8Array(count * 2);
+        const filledCounts = new Int32Array(count * 2 + 1);
+
+        let size = 0;
+        for (let element = 0; element < count; element++) {
+            elements[size] = element;
+            isFilled[size] = 1;
+            slotOf[element] = size++;
+            filledCounts[size] = 1;
+            if (targets[element] === -1 || moving[element] === 1) continue;
+            for (let index = targets[element] + 1; index < sources.length; index++) {
+                const follower = sources[index];
+                if (follower === -1) continue;
+                if (moving[follower] === 0) break;
+                elements[size] = follower;
+                laterSlotOf[follower] = size++;
+            }
         }
-    }
-
-    return index;
-}
-
-const REPLAY_LIMIT = 32;
-
-class PositionTree {
-    private seen = 0;
-    private filled = 0;
-    private readonly handled: Int32Array;
-    private readonly planned: PlannedOp[];
-
-    constructor(size: number, planned: PlannedOp[]) {
-        this.handled = new Int32Array(size + 1);
-        this.planned = planned;
-    }
-
-    currentIndex(oldIndex: number, plannedIndex: number): number {
-        const { handled, planned } = this;
-        for (; this.seen < plannedIndex; this.seen++) {
-            const op = planned[this.seen];
-            if (op.op !== "remove") this.filled++;
-            if (op.op === "add") continue;
-            const index = op.op === "move" ? op.from : op.index;
-            for (let i = index + 1; i < handled.length; i += i & -i) handled[i]++;
+        for (let i = 1; i <= size; i++) {
+            const parent = i + (i & -i);
+            if (parent <= size) filledCounts[parent] += filledCounts[i];
         }
 
-        let index = this.filled + oldIndex;
-        for (let i = oldIndex; i > 0; i &= i - 1) index -= handled[i];
-        return index;
+        this.next = 0;
+        this.size = size;
+        this.elements = elements;
+        this.slotOf = slotOf;
+        this.laterSlotOf = laterSlotOf;
+        this.isFilled = isFilled;
+        this.filledCounts = filledCounts;
+        this.moving = moving;
+    }
+
+    first(): number {
+        while (this.next < this.size && this.isFilled[this.next] === 0) this.next++;
+        return this.next < this.size ? this.elements[this.next] : -1;
+    }
+
+    take(element: number): number {
+        const slot = this.slotOf[element];
+        this.setFilled(slot, 0);
+        return this.countFilledBefore(slot);
+    }
+
+    postpone(element: number): number {
+        const slot = this.laterSlotOf[element];
+        if (slot <= this.slotOf[element]) return -1;
+        this.setFilled(this.slotOf[element], 0);
+        const offset = this.countFilledBefore(slot);
+        this.slotOf[element] = slot;
+        this.moving[element] = 0;
+        this.setFilled(slot, 1);
+        return offset;
+    }
+
+    private setFilled(slot: number, filled: 0 | 1): void {
+        const { filledCounts, size } = this;
+        const change = filled === 1 ? 1 : -1;
+        this.isFilled[slot] = filled;
+        for (let i = slot + 1; i <= size; i += i & -i) filledCounts[i] += change;
+    }
+
+    private countFilledBefore(slot: number): number {
+        const { filledCounts } = this;
+        let count = 0;
+        for (let i = slot; i > 0; i &= i - 1) count += filledCounts[i];
+        return count;
     }
 }
 
-const PLANNED_OP_ORDER = { move: 0, remove: 1, add: 2 };
+function findMovingElements(sources: Int32Array, targets: Int32Array): Uint8Array | undefined {
+    let isInOrder = true;
+    let last = -1;
+    for (const source of sources) {
+        if (source === -1) continue;
+        if (source < last) isInOrder = false;
+        last = source;
+    }
+    if (isInOrder) return undefined;
 
-function comparePlannedOps(a: PlannedOp, b: PlannedOp): number {
-    return a.index - b.index || PLANNED_OP_ORDER[a.op] - PLANNED_OP_ORDER[b.op];
-}
-
-const PLANNED_OPS_INSERTION_SORT_THRESHOLD = 128;
-
-function insertionSortPlannedOps(ops: PlannedOp[]): void {
-    for (let i = 1, l = ops.length; i < l; i++) {
-        const cur = ops[i];
-        let j = i - 1;
-        while (j >= 0 && comparePlannedOps(ops[j], cur) > 0) {
-            ops[j + 1] = ops[j];
-            j--;
+    const ends: number[] = [];
+    const previous = new Int32Array(targets.length);
+    const moving = new Uint8Array(targets.length);
+    for (const source of sources) {
+        if (source === -1) continue;
+        let low = 0;
+        let high = ends.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (ends[middle] < source) low = middle + 1;
+            else high = middle;
         }
-        ops[j + 1] = cur;
+        previous[source] = low === 0 ? -1 : ends[low - 1];
+        ends[low] = source;
+        moving[source] = 1;
     }
-}
-
-function findCopyInArray(hash: number, applied: AppliedOp[], arrUnchanged: HashedChange[]): HashedChange | undefined {
-    for (let i = 0, l = applied.length; i < l; i++) {
-        const other = applied[i];
-        if (other.op !== "remove" && other.hash === hash) return other;
-    }
-
-    for (let i = 0, l = arrUnchanged.length; i < l; i++) {
-        if (arrUnchanged[i].hash === hash) return arrUnchanged[i];
-    }
-
-    return undefined;
-}
-
-const COPY_SCAN_LIMIT = 32;
-
-class FirstByHash {
-    private indexed = 0;
-    private readonly map = new Map<number, HashedChange>();
-    private readonly ops: (HashedChange | AppliedOp)[];
-
-    constructor(ops: (HashedChange | AppliedOp)[]) {
-        this.ops = ops;
-    }
-
-    find(hash: number): HashedChange | undefined {
-        for (; this.indexed < this.ops.length; this.indexed++) {
-            const op = this.ops[this.indexed];
-            if ("hash" in op && !this.map.has(op.hash)) this.map.set(op.hash, op);
-        }
-        return this.map.get(hash);
-    }
-}
-
-class CopyIndex {
-    private readonly applied: FirstByHash;
-    private readonly unchanged: FirstByHash;
-
-    constructor(applied: AppliedOp[], arrUnchanged: HashedChange[]) {
-        this.applied = new FirstByHash(applied);
-        this.unchanged = new FirstByHash(arrUnchanged);
-    }
-
-    find(hash: number): HashedChange | undefined {
-        return this.applied.find(hash) ?? this.unchanged.find(hash);
-    }
+    for (let source = ends[ends.length - 1]; source !== -1; source = previous[source]) moving[source] = 0;
+    return moving;
 }
 
 type PendingOp =

@@ -89,7 +89,7 @@ but for a further byte reduction you can minify it.
 
 Returns a list of operations (a JSON Patch) comprised of the operations to transform `oldJson` into `newJson`.
 
-For array transformations we attempt to reduce the size of operations by running the JDR algorithm to determine `move` and `copy` operations which could occur (rather than full replacements). This enables full operation support for arrays.
+For array transformations we attempt to reduce the size of operations by matching equal elements by hash, as the [JDR algorithm](https://github.com/caohanyang/json_diff_rfc6902/blob/master/Algorithm.pdf) does, to determine `move` and `copy` operations which could occur (rather than full replacements). Unlike JDR, it then moves as few elements as possible. This enables full operation support for arrays.
 
 ### `apply(target: Json | undefined, patch: Patch, opts?: ApplyOpts): any`
 
