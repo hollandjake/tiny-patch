@@ -16,15 +16,15 @@ Documented below is the performance of the different available algorithms agains
 | a) Patch size | b) Diff time |
 
 #### Averages
-| Library | Patch Size Avg (bytes) | Diff-time Avg |
-| ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 3756 | 60.046μs |
-| tiny-patch | 6705 | 65.595μs |
-| JDR | 6705 | 123.774μs |
-| Fast-JSON-Patch | 6705 | 27.91μs |
-| rfc6902 | 6705 | 9335.772μs |
-| jiff | 10167 | 103.289μs |
-| JSON8 patch | 15511 | 2.332μs |
+| Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
+| ------- | ---------------------- | ------------------ | ------------------ |
+| tiny-patch (minified) | 3756 | 79.528μs | 54.699μs |
+| tiny-patch | 6705 | 80.56μs | 60.111μs |
+| JDR | 6705 | 257.818μs | 135.584μs |
+| Fast-JSON-Patch | 6705 | 38.377μs | 30.833μs |
+| rfc6902 | 6705 | 17529.182μs | 9689.181μs |
+| jiff | 10167 | 158.151μs | 113.146μs |
+| JSON8 patch | 15511 | 2.278μs | 2.452μs |
 
 ### Stackoverflow
 
@@ -33,15 +33,15 @@ Documented below is the performance of the different available algorithms agains
 | a) Patch size | b) Diff time |
 
 #### Averages
-| Library | Patch Size Avg (bytes) | Diff-time Avg |
-| ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 2042 | 35.036μs |
-| tiny-patch | 2262 | 42.298μs |
-| rfc6902 | 2262 | 3987.679μs |
-| JDR | 2297 | 84.509μs |
-| jiff | 2349 | 73.247μs |
-| JSON8 patch | 11749 | 5.722μs |
-| Fast-JSON-Patch | 23622 | 32.98μs |
+| Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
+| ------- | ---------------------- | ------------------ | ------------------ |
+| tiny-patch (minified) | 2042 | 47.066μs | 36.631μs |
+| tiny-patch | 2262 | 53.294μs | 42.837μs |
+| rfc6902 | 2262 | 6367.211μs | 4004.342μs |
+| JDR | 2297 | 175.277μs | 83.89μs |
+| jiff | 2349 | 112.768μs | 74.35μs |
+| JSON8 patch | 11749 | 4.519μs | 6.34μs |
+| Fast-JSON-Patch | 23622 | 33.438μs | 34.348μs |
 
 ### Twitter
 
@@ -50,17 +50,21 @@ Documented below is the performance of the different available algorithms agains
 | a) Patch size | b) Diff time |
 
 #### Averages
-| Library | Patch Size Avg (bytes) | Diff-time Avg |
-| ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 3885 | 267.172μs |
-| tiny-patch | 4898 | 316.221μs |
-| rfc6902 | 4900 | 40454.792μs |
-| JDR | 21704 | 835.701μs |
-| Fast-JSON-Patch | 37745 | 216.019μs |
-| jiff | 51080 | 482.426μs |
-| JSON8 patch | 88479 | 11.362μs |
+| Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
+| ------- | ---------------------- | ------------------ | ------------------ |
+| tiny-patch (minified) | 3885 | 364.038μs | 281.884μs |
+| tiny-patch | 4898 | 398.71μs | 290.768μs |
+| rfc6902 | 4900 | 69477.755μs | 42194.7μs |
+| JDR | 21704 | 1351.95μs | 914.882μs |
+| Fast-JSON-Patch | 37745 | 267.025μs | 225.583μs |
+| jiff | 51080 | 719.042μs | 561.846μs |
+| JSON8 patch | 88479 | 11.908μs | 14.827μs |
 
 ## Hardware
-- Manufacturer: Intel
-- Brand: Xeon® 6975P-C
+- Manufacturer: AMD
+- Brand: EPYC 9V74 80-Core Processor
 - Speed: 0GHz
+
+## Runtimes
+- Node: 24.24.0
+- Bun: 1.5.0

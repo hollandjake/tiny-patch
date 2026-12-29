@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.1](https://github.com/hollandjake/tiny-patch/compare/v2.0.0...v2.0.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* support keys containing / or ~ on Node 11 to 14 ([285effa](https://github.com/hollandjake/tiny-patch/commit/285effadec9700288c1ff9c861c00a9c4f621143))
+
+
+### Performance Improvements
+
+* apply many changes to a large array in one pass ([90fdd23](https://github.com/hollandjake/tiny-patch/commit/90fdd23a6568960f9c4b3adc93f50d4a68aecf34))
+* hash only the changed part of an array ([36b1587](https://github.com/hollandjake/tiny-patch/commit/36b15877dc706a23675fd2bc0d0dc54c91bccfa5))
+* match repeated elements by their neighbours ([0cef82d](https://github.com/hollandjake/tiny-patch/commit/0cef82d265d89de61dd358029c37e157a443aa98))
+* turn removed values into moves in linear time ([ec074a1](https://github.com/hollandjake/tiny-patch/commit/ec074a13092dcef8ae99d21f22d9c5c3bdfb2954))
+
 ## [2.0.0](https://github.com/hollandjake/tiny-patch/compare/v1.2.2...v2.0.0) (2026-12-29)
 
 
