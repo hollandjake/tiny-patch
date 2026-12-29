@@ -6,13 +6,18 @@ const TILDE = 126;
 const SLASH = 47;
 
 export function decodePointer(ptr: string): string[] {
-    const parts = ptr.split("/");
-    if (parts[0] !== "") throw new PointerError(`Invalid pointer '${ptr}', must be empty or start with '/'`);
+    if (ptr === "") return [];
+    if (ptr.charCodeAt(0) !== SLASH) {
+        throw new PointerError(`Invalid pointer '${ptr}', must be empty or start with '/'`);
+    }
 
     const tokens: string[] = [];
-    for (let i = 1, l = parts.length; i < l; i++) {
-        tokens.push(decodeSegment(parts[i]));
+    let start = 1;
+    for (let end = ptr.indexOf("/", start); end !== -1; end = ptr.indexOf("/", start)) {
+        tokens.push(decodeSegment(ptr.slice(start, end)));
+        start = end + 1;
     }
+    tokens.push(decodeSegment(ptr.slice(start)));
     return tokens;
 }
 
