@@ -108,46 +108,35 @@ export function maximizeOp(op: Op): Maxi.Op {
 }
 
 export function isMinified(op: Op): op is Mini.Op {
-    if (!op) return false;
-    if (!Array.isArray(op)) return false;
-    if (!op.length) return false;
-
+    if (!Array.isArray(op) || typeof op[1] !== "string") return false;
     switch (op[0]) {
         case "+":
         case "~":
         case "?":
-            return op.length >= 3 && isPointerable(op[1]);
+            return op.length >= 3;
         case "-":
-            return op.length >= 2 && isPointerable(op[1]);
+            return true;
         case ">":
         case "^":
-            return op.length >= 3 && isPointerable(op[1]) && isPointerable(op[2]);
+            return typeof op[2] === "string";
         default:
             return false;
     }
 }
 
 export function isMaximised(op: Op): op is Maxi.Op {
-    if (!op) return false;
-    if (typeof op !== "object") return false;
-    if (!("op" in op)) return false;
-    if (!("path" in op)) return false;
-
+    if (!op || typeof op !== "object" || !("path" in op) || typeof op.path !== "string") return false;
     switch (op.op) {
         case "add":
         case "replace":
         case "test":
-            return isPointerable(op.path) && "value" in op;
+            return "value" in op;
         case "remove":
-            return isPointerable(op.path);
+            return true;
         case "move":
         case "copy":
-            return isPointerable(op.path) && "from" in op && isPointerable(op.from);
+            return typeof op.from === "string";
         default:
             return false;
     }
-}
-
-function isPointerable(x: unknown): x is string {
-    return typeof x === "string";
 }

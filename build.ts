@@ -1,5 +1,12 @@
 import { build } from "tsdown";
 
+const singleExportList = {
+    name: "single-export-list",
+    transform(code: string, id: string) {
+        return id === `${import.meta.dirname}/index.ts` ? { code: 'export * from "./src";' } : undefined;
+    },
+};
+
 await build({
     entry: ["./index.ts"],
     outDir: "./dist",
@@ -11,27 +18,19 @@ await build({
         cjs: {
             outputOptions: {
                 exports: "named",
+                esModule: true,
+                outro: "exports.default = exports;",
             },
-            plugins: [
-                {
-                    name: "cjs-interop",
-                    renderChunk(code) {
-                        const fallback = `
-// Compatibility fallback for direct CJS require()
-if (module.exports && module.exports.default) {
-  Object.assign(module.exports, module.exports.default);
-}
-`;
-                        return { code: code + fallback };
-                    },
-                },
-            ],
+            plugins: [singleExportList],
         },
         umd: {
             outputOptions: {
                 name: "tinypatch",
                 exports: "named",
+                esModule: true,
+                outro: "exports.default = exports;",
             },
+            plugins: [singleExportList],
         },
     },
     dts: true,

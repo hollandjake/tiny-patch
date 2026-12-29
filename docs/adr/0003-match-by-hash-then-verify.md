@@ -1,6 +1,6 @@
 # Match by hash, then verify
 
-`diff` finds moved and copied values by comparing hashes, which turns array matching into one pass over two sorted lists instead of comparing every pair. A match is only a candidate: `diff` compares the two values with `deepEquals` and adds any differences to the patch. So values that share a hash can make a patch longer, but not wrong, and a custom `hash` can match by identity, such as an `id`, even when the content changed.
+`diff` finds moved and copied values by comparing hashes, which turns array matching into two lookups per element instead of comparing every pair. A match is only a candidate: `diff` compares the two values with `deepEquals` and adds any differences to the patch. So values that share a hash can make a patch longer, but not wrong, and a custom `hash` can match by identity, such as an `id`, even when the content changed.
 
 ## Consequences
 

@@ -1,7 +1,7 @@
 import { deepClone } from "./deepClone";
 import { deepEquals, deepEqualsOnce } from "./deepEquals";
-import type { HashContext, HashedValue, HashFn } from "./hash";
-import { cachedHash, hash, sortedHashArray } from "./hash";
+import type { HashContext, HashFn } from "./hash";
+import { cachedHash, hash } from "./hash";
 import { type Maxi, type Mini, minify } from "./patch";
 import { encodeSegment } from "./pointer";
 import type { Json, JsonArray, JsonObject, MaybeReadonly } from "./types";
@@ -146,10 +146,7 @@ function gatherUnchanged(unchanged: Unchanged, hashCtx: HashContext): void {
     generateUnchanged(unchanged.roots[0], unchanged.roots[1], gathered, "", hashCtx);
 
     const { paths, hashes, values } = unchanged;
-    for (let i = 0, l = paths.length; i < l; i++) {
-        recordUnchanged(gathered, hashes[i] as number, paths[i] as string, values[i] as MaybeReadonly<Json>);
-    }
-
+    for (let i = 0, l = paths.length; i < l; i++) recordUnchanged(gathered, hashes[i], paths[i], values[i]);
     unchanged.paths = gathered.paths;
     unchanged.hashes = gathered.hashes;
     unchanged.values = gathered.values;
@@ -168,40 +165,21 @@ function generateUnchanged(
         return;
     }
 
-    if (typeof oldJson !== typeof newJson) return;
-
-    if (Array.isArray(oldJson) || Array.isArray(newJson)) return;
-
-    if (typeof oldJson === "object" && oldJson !== null && typeof newJson === "object" && newJson !== null) {
-        try {
-            generateUnchangedObject(
-                oldJson as MaybeReadonly<JsonObject>,
-                newJson as MaybeReadonly<JsonObject>,
-                unchanged,
-                path,
-                hashCtx,
-            );
-        } catch (e) {
-            if (!(e instanceof RangeError)) throw e;
+    if (!isObject(oldJson) || !isObject(newJson)) return;
+    try {
+        if (path !== "") hashCtx.differences ??= new Map();
+        for (const key of Object.keys(oldJson)) {
+            if (hasOwn(newJson, key)) {
+                generateUnchanged(oldJson[key], newJson[key], unchanged, `${path}/${encodeSegment(key)}`, hashCtx);
+            }
         }
+    } catch (e) {
+        if (!(e instanceof RangeError)) throw e;
     }
 }
 
-function generateUnchangedObject(
-    oldJson: MaybeReadonly<JsonObject>,
-    newJson: MaybeReadonly<JsonObject>,
-    unchanged: UnchangedList,
-    path: string,
-    hashCtx: HashContext,
-): void {
-    if (path !== "") hashCtx.differences ??= new Map();
-    const oldKeys = Object.keys(oldJson);
-    for (let i = 0, l = oldKeys.length; i < l; i++) {
-        const key = oldKeys[i] as string;
-        if (hasOwn(newJson, key)) {
-            generateUnchanged(oldJson[key], newJson[key], unchanged, `${path}/${encodeSegment(key)}`, hashCtx);
-        }
-    }
+function isObject(value: MaybeReadonly<Json | undefined>): value is MaybeReadonly<JsonObject> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function generateDiff(
@@ -229,23 +207,9 @@ function generateDiff(
         return;
     }
 
-    if (
-        !isOldArray &&
-        !isNewArray &&
-        typeof oldJson === "object" &&
-        oldJson !== null &&
-        typeof newJson === "object" &&
-        newJson !== null
-    ) {
+    if (isObject(oldJson) && isObject(newJson)) {
         try {
-            generateObjectDiff(
-                oldJson as MaybeReadonly<JsonObject>,
-                newJson as MaybeReadonly<JsonObject>,
-                unchanged,
-                patches,
-                path,
-                hashCtx,
-            );
+            generateObjectDiff(oldJson, newJson, unchanged, patches, path, hashCtx);
         } catch (e) {
             if (!(e instanceof RangeError)) throw e;
             generateDeepFallback(oldJson, newJson, patches, path);
@@ -253,7 +217,7 @@ function generateDiff(
         return;
     }
 
-    generateValueDiff(oldJson, newJson, patches, path);
+    patches.ops.push({ op: "replace", path, value: deepClone<Json>(newJson as Json) });
 }
 
 function generateDeepFallback(
@@ -263,15 +227,6 @@ function generateDeepFallback(
     path: string,
 ): void {
     if (!deepEquals(oldJson, newJson)) patches.ops.push({ op: "replace", path, value: deepClone<Json>(newJson) });
-}
-
-function generateValueDiff(
-    oldJson: MaybeReadonly<Json | undefined>,
-    newJson: MaybeReadonly<Json | undefined>,
-    patches: PatchScope,
-    path: string,
-): void {
-    if (newJson !== oldJson) patches.ops.push({ op: "replace", path, value: deepClone<Json>(newJson as Json) });
 }
 
 function generateObjectDiff(
@@ -335,7 +290,7 @@ function generateObjectDiff(
 }
 
 const MOVED: PendingOp = { op: "remove", path: "" };
-const PATCH_SCAN_LENGTH = 32;
+const PATCH_SCAN_LENGTH = 8;
 
 function takeRemoved(
     value: MaybeReadonly<Json | undefined>,
@@ -725,12 +680,9 @@ function transformArray(
     if (changes !== undefined) matchRuns(newJson, changes, sources, targets);
     const aligned = sources.slice();
 
-    const oldSorted = sortedHashArray(oldJson, hashCtx, targets);
-    const hasAdded = changes?.some(({ op }) => op === "add");
-    const newSorted = sortedHashArray(newJson, hashCtx, hasAdded ? undefined : sources);
-    let firstEqual = matchElements(oldSorted, newSorted, sources, targets);
-    if (newSorted.length < newJson.length && sources.includes(-1))
-        firstEqual = matchElements([], sortedHashArray(newJson, hashCtx), sources, targets);
+    const skipMatched = sources.some((source) => source !== -1) && !changes?.some(({ op }) => op === "add");
+    let firstEqual = matchElements(oldJson, newJson, hashCtx, sources, targets, skipMatched);
+    if (skipMatched && sources.includes(-1)) firstEqual = matchElements([], newJson, hashCtx, sources, targets, false);
 
     const changed: number[] = [];
     const waiting = new WaitingElements(sources, targets);
@@ -810,48 +762,60 @@ function matchRuns(
     }
 }
 
-function matchElements<T>(
-    oldSorted: HashedValue<T>[],
-    newSorted: HashedValue<T>[],
+function matchElements(
+    oldJson: MaybeReadonly<JsonArray>,
+    newJson: MaybeReadonly<JsonArray>,
+    hashCtx: HashContext,
     sources: Int32Array,
     targets: Int32Array,
+    skipMatched: boolean,
 ): Int32Array {
-    const oldGroups = new Int32Array(targets.length).fill(-1);
-    const firstEqual = new Int32Array(sources.length);
-    const repeated: number[] = [];
-
-    for (let i = 0, j = 0; j < newSorted.length;) {
-        const wanted = newSorted[j].hash;
-        const first = newSorted[j].index;
-        const newStart = j;
-        while (j < newSorted.length && newSorted[j].hash === wanted) firstEqual[newSorted[j++].index] = first;
-
-        while (i < oldSorted.length && oldSorted[i].hash < wanted) i++;
-        const oldStart = i;
-        while (i < oldSorted.length && oldSorted[i].hash === wanted) oldGroups[oldSorted[i++].index] = first;
-
-        if (i - oldStart === 1 && j - newStart === 1 && sources[first] === -1) {
-            sources[first] = oldSorted[oldStart].index;
-            targets[oldSorted[oldStart].index] = first;
-        } else if (i > oldStart) {
-            repeated.push(oldStart, i, newStart, j);
-        }
+    const firstByHash = new ValueMap<number>();
+    const firstEqual = new Int32Array(newJson.length);
+    const counts = new Int32Array(newJson.length);
+    for (let index = 0; index < newJson.length; index++) {
+        if (skipMatched && sources[index] !== -1) continue;
+        const hash = cachedHash(newJson[index], hashCtx) | 0;
+        const first = firstByHash.get(hash) ?? index;
+        if (first === index) firstByHash.set(hash, index);
+        firstEqual[index] = first;
+        counts[first]++;
     }
-    if (repeated.length === 0) return firstEqual;
 
-    matchNeighbours(oldGroups, firstEqual, sources, targets, 1);
-    matchNeighbours(oldGroups, firstEqual, sources, targets, -1);
+    const oldGroups = new Int32Array(oldJson.length).fill(-1);
+    const nextInGroup = new Int32Array(oldJson.length);
+    const firstInGroup = new Int32Array(newJson.length).fill(-1);
+    let hasRepeats = false;
+    for (let index = oldJson.length - 1; index >= 0; index--) {
+        if (targets[index] !== -1) continue;
+        const group = firstByHash.get(cachedHash(oldJson[index], hashCtx) | 0);
+        if (group === undefined) continue;
+        oldGroups[index] = group;
+        nextInGroup[index] = firstInGroup[group];
+        firstInGroup[group] = index;
+        if (counts[group] > 1 || nextInGroup[index] !== -1) hasRepeats = true;
+    }
 
-    for (let r = 0; r < repeated.length; r += 4) {
-        let i = repeated[r];
-        for (let j = repeated[r + 2]; j < repeated[r + 3]; j++) {
-            const { index } = newSorted[j];
-            if (sources[index] !== -1) continue;
-            while (i < repeated[r + 1] && targets[oldSorted[i].index] !== -1) i++;
-            if (i === repeated[r + 1]) break;
-            sources[index] = oldSorted[i].index;
-            targets[oldSorted[i].index] = index;
+    if (hasRepeats) {
+        for (let index = 0; index < newJson.length; index++) {
+            const only = firstInGroup[index];
+            if (only === -1 || counts[index] > 1 || nextInGroup[only] !== -1 || sources[index] !== -1) continue;
+            sources[index] = only;
+            targets[only] = index;
         }
+        matchNeighbours(oldGroups, firstEqual, sources, targets, 1);
+        matchNeighbours(oldGroups, firstEqual, sources, targets, -1);
+    }
+
+    for (let index = 0; index < newJson.length; index++) {
+        if (sources[index] !== -1) continue;
+        const group = firstEqual[index];
+        let source = firstInGroup[group];
+        while (source !== -1 && targets[source] !== -1) source = nextInGroup[source];
+        firstInGroup[group] = source;
+        if (source === -1) continue;
+        sources[index] = source;
+        targets[source] = index;
     }
     return firstEqual;
 }
@@ -875,59 +839,30 @@ function matchNeighbours(
 }
 
 class WaitingElements {
+    declare private readonly moving: Uint8Array | undefined;
     declare private next: number;
-    declare private readonly size: number;
-    declare private readonly slots: Slots | undefined;
-
-    constructor(sources: Int32Array, targets: Int32Array) {
-        const moving = findMovingElements(sources, targets);
-        this.next = 0;
-        this.size = targets.length;
-        this.slots = moving === undefined ? undefined : new Slots(sources, targets, moving);
-    }
-
-    first(): number {
-        if (this.slots !== undefined) return this.slots.first();
-        return this.next < this.size ? this.next : -1;
-    }
-
-    take(element: number): number {
-        if (this.slots !== undefined) return this.slots.take(element);
-        this.next++;
-        return 0;
-    }
-
-    isMoving(element: number): boolean {
-        return this.slots !== undefined && this.slots.moving[element] === 1;
-    }
-
-    postpone(element: number): number {
-        return this.slots === undefined ? -1 : this.slots.postpone(element);
-    }
-}
-
-class Slots {
-    declare private next: number;
-    declare private readonly size: number;
+    declare private size: number;
     declare private readonly elements: Int32Array;
     declare private readonly slotOf: Int32Array;
     declare private readonly laterSlotOf: Int32Array;
-    declare private readonly isFilled: Uint8Array;
     declare private readonly filledCounts: Int32Array;
-    declare readonly moving: Uint8Array;
 
-    constructor(sources: Int32Array, targets: Int32Array, moving: Uint8Array) {
+    constructor(sources: Int32Array, targets: Int32Array) {
         const count = targets.length;
+        const moving = findMovingElements(sources, targets);
+        this.moving = moving;
+        this.next = 0;
+        this.size = count;
+        if (moving === undefined) return;
+
         const elements = new Int32Array(count * 2);
         const slotOf = new Int32Array(count);
         const laterSlotOf = new Int32Array(count).fill(-1);
-        const isFilled = new Uint8Array(count * 2);
         const filledCounts = new Int32Array(count * 2 + 1);
 
         let size = 0;
         for (let element = 0; element < count; element++) {
             elements[size] = element;
-            isFilled[size] = 1;
             slotOf[element] = size++;
             filledCounts[size] = 1;
             if (targets[element] === -1 || moving[element] === 1) continue;
@@ -944,46 +879,52 @@ class Slots {
             if (parent <= size) filledCounts[parent] += filledCounts[i];
         }
 
-        this.next = 0;
         this.size = size;
         this.elements = elements;
         this.slotOf = slotOf;
         this.laterSlotOf = laterSlotOf;
-        this.isFilled = isFilled;
         this.filledCounts = filledCounts;
-        this.moving = moving;
     }
 
     first(): number {
-        while (this.next < this.size && this.isFilled[this.next] === 0) this.next++;
-        return this.next < this.size ? this.elements[this.next] : -1;
+        const { size, elements, slotOf } = this;
+        if (this.moving === undefined) return this.next < size ? this.next : -1;
+        while (this.next < size && slotOf[elements[this.next]] !== this.next) this.next++;
+        return this.next < size ? elements[this.next] : -1;
     }
 
     take(element: number): number {
+        if (this.moving === undefined) {
+            this.next++;
+            return 0;
+        }
         const slot = this.slotOf[element];
-        this.setFilled(slot, 0);
-        return this.countFilledBefore(slot);
+        this.slotOf[element] = -1;
+        this.count(slot, -1);
+        return this.countBefore(slot);
+    }
+
+    isMoving(element: number): boolean {
+        return this.moving !== undefined && this.moving[element] === 1;
     }
 
     postpone(element: number): number {
         const slot = this.laterSlotOf[element];
         if (slot <= this.slotOf[element]) return -1;
-        this.setFilled(this.slotOf[element], 0);
-        const offset = this.countFilledBefore(slot);
+        this.take(element);
+        const offset = this.countBefore(slot);
         this.slotOf[element] = slot;
-        this.moving[element] = 0;
-        this.setFilled(slot, 1);
+        (this.moving as Uint8Array)[element] = 0;
+        this.count(slot, 1);
         return offset;
     }
 
-    private setFilled(slot: number, filled: 0 | 1): void {
+    private count(slot: number, change: 1 | -1): void {
         const { filledCounts, size } = this;
-        const change = filled === 1 ? 1 : -1;
-        this.isFilled[slot] = filled;
         for (let i = slot + 1; i <= size; i += i & -i) filledCounts[i] += change;
     }
 
-    private countFilledBefore(slot: number): number {
+    private countBefore(slot: number): number {
         const { filledCounts } = this;
         let count = 0;
         for (let i = slot; i > 0; i &= i - 1) count += filledCounts[i];
