@@ -17,5 +17,6 @@ Every new index has exactly one `add` or `move`. So once all operations before i
 - An insertion at `i` always shifts every waiting element by one.
 - A `move` always takes its element from after its target, or leaves it where it is. It shifts only the waiting elements before its old position.
 - A copy always comes from a final position.
+- A waiting element sits at the number of final elements, plus its old index, minus the handled old elements before it.
 
 Two operations are merged only when they are next to each other in the patch, so nothing can have changed in between. Moving an element from `x + 1` to `x` and then removing `x + 1` is the same as removing `x`. Removing at `x` and then adding at `x` is the same as replacing `x`.

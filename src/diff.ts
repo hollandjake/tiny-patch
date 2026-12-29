@@ -439,6 +439,23 @@ function transformArray(
         planned.sort(comparePlannedOps);
     }
 
+    let positions: PositionTree | undefined;
+    const locate = (oldIndex: number, plannedIndex: number): number => {
+        if (applied.length <= REPLAY_LIMIT) return currentIndex(oldIndex, applied);
+        positions ??= new PositionTree(oldJson.length, planned);
+        return positions.currentIndex(oldIndex, plannedIndex);
+    };
+
+    let copyLookups = 0;
+    let appliedByHash: FirstByHash | undefined;
+    let unchangedByHash: FirstByHash | undefined;
+    const findCopy = (hash: number): HashedChange | undefined => {
+        if (copyLookups++ < COPY_SCAN_LIMIT) return findCopyInArray(hash, applied, arrUnchanged);
+        appliedByHash ??= new FirstByHash(applied);
+        unchangedByHash ??= new FirstByHash(arrUnchanged);
+        return appliedByHash.find(hash) ?? unchangedByHash.find(hash);
+    };
+
     for (let m = 0, l = planned.length; m < l; m++) {
         const current = planned[m];
         const prev = applied[applied.length - 1] as AppliedOp | undefined;
@@ -467,7 +484,7 @@ function transformArray(
                     break;
                 }
 
-                const copyMatch = findCopyInArray(hash, applied, arrUnchanged);
+                const copyMatch = findCopy(hash);
                 if (copyMatch !== undefined) {
                     arrtmp.push({ op: "copy", from: `${path}/${copyMatch.index}`, path: newPath });
                     if (!deepEquals(copyMatch.value, value)) {
@@ -480,7 +497,7 @@ function transformArray(
                 break;
             }
             case "remove": {
-                let index = currentIndex(current.index, applied);
+                let index = locate(current.index, m);
 
                 if (
                     prev?.op === "move" &&
@@ -499,7 +516,7 @@ function transformArray(
             }
             case "move": {
                 const { value, valueOld, index, hash } = current;
-                const from = currentIndex(current.from, applied);
+                const from = locate(current.from, m);
                 const newPath = `${path}/${index}`;
                 const isEqual = deepEquals(valueOld, value);
 
@@ -548,6 +565,35 @@ function currentIndex(oldIndex: number, applied: AppliedOp[]): number {
     return index;
 }
 
+const REPLAY_LIMIT = 32;
+
+class PositionTree {
+    private seen = 0;
+    private filled = 0;
+    private readonly handled: Int32Array;
+    private readonly planned: PlannedOp[];
+
+    constructor(size: number, planned: PlannedOp[]) {
+        this.handled = new Int32Array(size + 1);
+        this.planned = planned;
+    }
+
+    currentIndex(oldIndex: number, plannedIndex: number): number {
+        const { handled, planned } = this;
+        for (; this.seen < plannedIndex; this.seen++) {
+            const op = planned[this.seen];
+            if (op.op !== "remove") this.filled++;
+            if (op.op === "add") continue;
+            const index = op.op === "move" ? op.from : op.index;
+            for (let i = index + 1; i < handled.length; i += i & -i) handled[i]++;
+        }
+
+        let index = this.filled + oldIndex;
+        for (let i = oldIndex; i > 0; i &= i - 1) index -= handled[i];
+        return index;
+    }
+}
+
 const PLANNED_OP_ORDER = { move: 0, remove: 1, add: 2 };
 
 function comparePlannedOps(a: PlannedOp, b: PlannedOp): number {
@@ -579,6 +625,26 @@ function findCopyInArray(hash: number, applied: AppliedOp[], arrUnchanged: Hashe
     }
 
     return undefined;
+}
+
+const COPY_SCAN_LIMIT = 32;
+
+class FirstByHash {
+    private indexed = 0;
+    private readonly map = new Map<number, HashedChange>();
+    private readonly ops: (HashedChange | AppliedOp)[];
+
+    constructor(ops: (HashedChange | AppliedOp)[]) {
+        this.ops = ops;
+    }
+
+    find(hash: number): HashedChange | undefined {
+        for (; this.indexed < this.ops.length; this.indexed++) {
+            const op = this.ops[this.indexed];
+            if ("hash" in op && !this.map.has(op.hash)) this.map.set(op.hash, op);
+        }
+        return this.map.get(hash);
+    }
 }
 
 type PendingOp =
