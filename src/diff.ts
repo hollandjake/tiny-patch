@@ -65,7 +65,8 @@ export function diff(
         lookups: 0,
         firstByHash: undefined,
         indexed: 0,
-        removed: undefined,
+        removed: [],
+        removedValues: undefined,
         editedCopies: undefined,
         patchIndex: undefined,
     };
@@ -251,8 +252,7 @@ function generateObjectDiff(
             generateDiff(oldValue, newValue, unchanged, patches, `${path}/${encodeSegment(oldKey)}`, hashCtx);
         } else {
             removed = true;
-            if (unchanged.removed === undefined) unchanged.removed = new ValueMap();
-            unchanged.removed.set(oldValue, true);
+            unchanged.removed.push(oldValue);
             patches.ops.push({ op: "remove", path: `${path}/${encodeSegment(oldKey)}`, value: oldValue });
         }
     }
@@ -280,13 +280,23 @@ function generateObjectDiff(
             }
         }
 
-        const oldPath = unchanged.removed?.get(newVal) ? takeRemoved(newVal, unchanged, patches) : undefined;
+        const oldPath = wasRemoved(newVal, unchanged) ? takeRemoved(newVal, unchanged, patches) : undefined;
         if (oldPath !== undefined) {
             patches.ops.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
         } else {
             patches.ops.push({ op: "add", path: `${path}/${encodeSegment(newKey)}`, value: deepClone<Json>(newVal) });
         }
     }
+}
+
+function wasRemoved(value: unknown, unchanged: Unchanged): boolean {
+    const { removed } = unchanged;
+    if (removed.length > 0) {
+        unchanged.removedValues ??= new ValueMap();
+        for (const removedValue of removed) unchanged.removedValues.set(removedValue, true);
+        removed.length = 0;
+    }
+    return unchanged.removedValues?.get(value) === true;
 }
 
 const MOVED: PendingOp = { op: "remove", path: "" };
@@ -973,7 +983,8 @@ type Unchanged = UnchangedList & {
     lookups: number;
     firstByHash: ValueMap<number> | undefined;
     indexed: number;
-    removed: ValueMap<true> | undefined;
+    removed: unknown[];
+    removedValues: ValueMap<true> | undefined;
     editedCopies: Set<unknown> | undefined;
     patchIndex: PatchIndex | undefined;
 };
