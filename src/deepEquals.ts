@@ -1,4 +1,4 @@
-import type { Json, MaybeReadonly } from "./types";
+import type { Json, JsonObject, MaybeReadonly } from "./types";
 import { hasOwn } from "./utils";
 
 export function deepEquals(a: MaybeReadonly<Json | undefined>, b: MaybeReadonly<Json | undefined>): boolean {
@@ -21,7 +21,9 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
                     if (!Array.isArray(b) || a.length !== b.length) return false;
 
                     for (let i = 0, l = a.length; i < l; i++) {
-                        if (!equalRecursive(a[i], b[i])) return false;
+                        const x = a[i];
+                        const y = b[i];
+                        if (x !== y && (typeof x !== "object" || !equalRecursive(x, y))) return false;
                     }
 
                     return true;
@@ -29,16 +31,20 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
 
                 if (Array.isArray(b)) return false;
 
-                const bKeys = Object.keys(b as object);
-                const bLength = bKeys.length;
-                if (Object.keys(a).length !== bLength) return false;
+                const aObject = a as MaybeReadonly<JsonObject>;
+                const bObject = b as MaybeReadonly<JsonObject>;
+                const aKeys = Object.keys(aObject);
+                const bKeys = Object.keys(bObject);
+                if (aKeys.length !== bKeys.length) return false;
 
-                for (let i = 0; i < bLength; i++) {
-                    const k = bKeys[i] as string;
-                    if (!hasOwn(a as object, k)) return false;
-                    if (!equalRecursive((a as object)[k as never], (b as object)[k as keyof typeof b])) {
-                        return false;
-                    }
+                let isSameOrder = true;
+                for (let i = 0, l = bKeys.length; i < l; i++) {
+                    const key = bKeys[i];
+                    isSameOrder = isSameOrder && key === aKeys[i];
+                    if (!isSameOrder && !hasOwn(aObject, key)) return false;
+                    const x = aObject[key];
+                    const y = bObject[key];
+                    if (x !== y && (typeof x !== "object" || !equalRecursive(x, y))) return false;
                 }
 
                 return true;
