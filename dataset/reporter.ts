@@ -1,11 +1,26 @@
 import { mkdir } from "node:fs/promises";
 import * as path from "node:path";
+import { $ } from "bun";
 import { Chart, Legend, LinearScale, LineElement, PointElement, ScatterController, Title, Tooltip } from "chart.js";
 import { Canvas } from "skia-canvas";
 import si from "systeminformation";
-import { run, SOURCES } from "./runner";
+import type { Results } from "./runner.ts";
+import { SOURCES } from "./sources.ts";
 
 Chart.register(ScatterController, LinearScale, PointElement, LineElement, Title, Tooltip, Legend);
+
+const RUNTIMES = [
+    { name: "Node", command: ["node", "--experimental-strip-types", "--no-warnings"], color: "#2a78d6" },
+    { name: "Bun", command: [process.execPath], color: "#c2410c" },
+];
+
+const measured: { name: string; version: string; color: string; results: Record<string, Results> }[] = [];
+for (const { name, command, color } of RUNTIMES) {
+    console.log(`Measuring on ${name}`);
+    const version = (await $`${command[0]} --version`.text()).trim().replace(/^v/, "");
+    const results = await $`${command} ${path.join(import.meta.dirname, "runner.ts")}`.json();
+    measured.push({ name, version, color, results });
+}
 
 const docFile = Bun.file(path.join(__dirname, `results.md`));
 await docFile.write("");
@@ -23,30 +38,33 @@ Documented below is the performance of the different available algorithms agains
 `);
 
 for (const source of SOURCES) {
-    const result = await run(source);
-    const resNoRFC6902 = Object.fromEntries(Object.entries(result).filter(([k]) => k !== "rfc6902"));
+    const [reference] = measured;
+    const byRuntime = measured.map(({ name, color, results }) => ({ name, color, results: results[source] }));
+
     await mkdir(path.join(__dirname, `graphs/${source}`), { recursive: true });
-    const byteLengthChart = path.join(__dirname, `graphs/${source}/size.svg`);
     await generateChart(
         `Size of the computed patches for the dataset ${source}`,
         "Patch size(byte)",
-        "byteLength",
-        resNoRFC6902 as never,
-        byteLengthChart,
+        [{ name: "Patch size", color: "#000", results: toSeries(reference.results[source], "byteLength") }],
+        path.join(__dirname, `graphs/${source}/size.svg`),
     );
-    const diffTimeChart = path.join(__dirname, `graphs/${source}/duration.svg`);
     await generateChart(
         `Time to compute the patches for the dataset ${source}`,
         "Diff time(ms)",
-        "duration",
-        Object.fromEntries(
-            Object.entries(resNoRFC6902).map(([k, v]) => [
-                k,
-                v.map((v) => ({ byteLength: v.byteLength, duration: v.duration / 1_000_000 })),
-            ]),
-        ) as never,
-        diffTimeChart,
+        byRuntime.map(({ results, ...runtime }) => ({ ...runtime, results: toSeries(results, "duration", 1_000_000) })),
+        path.join(__dirname, `graphs/${source}/duration.svg`),
     );
+
+    const rows = Object.entries(toSeries(reference.results[source], "byteLength"))
+        .map(([library, sizes]) => ({ library, size: mean(sizes) }))
+        .sort((a, b) => a.size - b.size)
+        .map(({ library, size }) => {
+            const durations = byRuntime.map(({ results }) =>
+                formatDurationString(mean(results[library as keyof Results].map((r) => r.duration))),
+            );
+            return `| ${library} | ${Math.floor(size)} | ${durations.join(" | ")} |`;
+        });
+
     docWriter.write(`
 ### ${source}
 
@@ -55,24 +73,9 @@ for (const source of SOURCES) {
 | a) Patch size | b) Diff time |
 
 #### Averages
-| Library | Patch Size Avg (bytes) | Diff-time Avg |
-| ------- | ---------------------- | ------------------ |
-${Object.entries(result)
-    .map(
-        ([k, res]) =>
-            [
-                k,
-                {
-                    byteLength: res.reduce((sum, r) => sum + r.byteLength, 0) / res.length,
-                    duration: res.reduce((sum, r) => sum + r.duration, 0) / res.length,
-                } as const,
-            ] as const,
-    )
-    .sort((a, b) => a[1].byteLength - b[1].byteLength)
-    .map(([algorithm, { byteLength, duration }]) => {
-        return `| ${algorithm} | ${Math.floor(byteLength)} | ${formatDurationString(duration)} |`;
-    })
-    .join("\n")}
+| Library | Patch Size Avg (bytes) | ${measured.map(({ name }) => `Diff-time Avg (${name})`).join(" | ")} |
+| ------- | ---------------------- | ${measured.map(() => "------------------").join(" | ")} |
+${rows.join("\n")}
 `);
 }
 
@@ -84,21 +87,27 @@ await docWriter.write(
 - Manufacturer: ${cpuStats.manufacturer}
 - Brand: ${cpuStats.brand}
 - Speed: ${cpuStats.speed}GHz
+
+## Runtimes
+${measured.map(({ name, version }) => `- ${name}: ${version}`).join("\n")}
 `,
 );
 
 await docWriter.end();
 
-type ResType = Awaited<ReturnType<typeof run>>;
+type Series = { name: string; color: string; results: Record<string, number[]> };
 
-async function generateChart(
-    title: string,
-    unit: string,
-    key: keyof ResType[keyof ResType][number],
-    results: ResType,
-    outPath: string,
-) {
-    const KEYS = Object.keys(results);
+function toSeries(results: Results, key: "byteLength" | "duration", divisor = 1): Record<string, number[]> {
+    return Object.fromEntries(Object.entries(results).map(([k, v]) => [k, v.map((r) => r[key] / divisor)]));
+}
+
+function mean(values: number[]): number {
+    return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+async function generateChart(title: string, unit: string, series: Series[], outPath: string) {
+    const KEYS = Object.keys(series[0].results).filter((library) => library !== "rfc6902");
+    const isComparison = series.length > 1;
 
     const canvas = new Canvas(100 * KEYS.length, 400);
     const chart = new Chart(canvas, {
@@ -126,36 +135,27 @@ async function generateChart(
         ],
         data: {
             datasets: [
-                {
-                    label: "Data",
-                    data: Object.values(results).flatMap((res, i) => {
-                        return res.map((r, j) => ({
-                            x: i + 0.3 + (j / res.length) * 0.4,
-                            y: r[key],
-                        }));
-                    }),
+                ...series.map(({ name, color, results }) => ({
+                    label: name,
+                    data: KEYS.flatMap((library, i) =>
+                        results[library].map((y, j, all) => ({ x: i + 0.3 + (j / all.length) * 0.4, y })),
+                    ),
                     pointRadius: 2,
-                    pointBackgroundColor: "#000",
-                    pointBorderColor: "#000",
+                    pointBackgroundColor: isComparison ? `${color}99` : color,
+                    pointBorderColor: isComparison ? `${color}99` : color,
                     order: 2,
                     normalized: true,
-                },
-                {
-                    label: "Mean",
-                    data: Object.values(results).map((res, i) => {
-                        const mean = res.reduce((sum, r) => sum + r[key], 0) / res.length;
-                        return {
-                            x: i + 0.5,
-                            y: mean,
-                        };
-                    }),
+                })),
+                ...series.map(({ name, color, results }) => ({
+                    label: `${name} mean`,
+                    data: KEYS.map((library, i) => ({ x: i + 0.5, y: mean(results[library]) })),
                     pointStyle: "rectRot",
                     pointRadius: 6,
-                    backgroundColor: "#e41a1c",
-                    borderColor: "#e41a1c",
+                    backgroundColor: isComparison ? color : "#e41a1c",
+                    borderColor: isComparison ? "#191919" : "#e41a1c",
                     order: 1,
                     normalized: true,
-                },
+                })),
             ],
         },
         options: {
@@ -167,7 +167,15 @@ async function generateChart(
                     color: "#000",
                     font: { weight: "normal" },
                 },
-                legend: { display: false },
+                legend: {
+                    display: isComparison,
+                    labels: {
+                        color: "#000",
+                        usePointStyle: true,
+                        boxHeight: 6,
+                        sort: (a, b) => (a.datasetIndex ?? 0) - (b.datasetIndex ?? 0),
+                    },
+                },
             },
             scales: {
                 x: {

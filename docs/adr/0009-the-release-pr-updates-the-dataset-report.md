@@ -8,3 +8,4 @@ The report in `dataset` went stale, because someone had to remember to run it. T
 - Release Please rebuilds its branch when the release notes change, which drops the report. The same workflow run then adds it again. Commits that don't change the release notes, such as `chore`, leave the report as it is.
 - Durations come from a shared GitHub runner. Compare the libraries within one report, not durations between reports. The hardware is listed at the end of the report.
 - The report never blocks a release. If it fails, the release PR has the previous one.
+- Every library is measured on Node and on Bun, each in its own process, because the two differ by up to 2x and most users run Node. Patch sizes do not depend on the runtime, so they are listed once.

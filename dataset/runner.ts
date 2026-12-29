@@ -13,13 +13,13 @@ import rfc6902 from "rfc6902";
 // @ts-expect-error
 import hashToNum from "string-hash";
 import * as tinypatch from "tiny-patch";
+import { SOURCES } from "./sources.ts";
 
 hashObject.hash = (obj: unknown) => hashToNum(JSON.stringify(obj));
 
 const ITERATIONS = 10;
-export const SOURCES = ["Xignite", "Stackoverflow", "Twitter"] as const;
 
-export const ALGORITHMS = {
+const ALGORITHMS = {
     "tiny-patch": (a, b) => tinypatch.diff(a, b),
     "tiny-patch (minified)": (a, b) => tinypatch.diff(a, b, { transform: "minify" }),
     JDR: (a, b) => jdr.diff(a, b),
@@ -29,31 +29,34 @@ export const ALGORITHMS = {
     "JSON8 patch": (a, b) => json8.diff(a, b),
 } as const satisfies Record<string, (a: any, b: any) => tinypatch.Patch>;
 
-export async function run(source: (typeof SOURCES)[number]) {
-    console.log(`Processing case ${source}`);
-    const dataDir = path.join(__dirname, source);
+export type Results = Record<keyof typeof ALGORITHMS, { byteLength: number; duration: number }[]>;
+
+async function readJson(file: string) {
+    return JSON.parse(await fs.readFile(file, "utf8"));
+}
+
+async function run(source: (typeof SOURCES)[number]) {
+    const dataDir = path.join(import.meta.dirname, source);
 
     const versions = (await fs.readdir(dataDir))
         .map((f) => Number(f.replace(/^new_(\d+).json$/, "$1")))
         .filter((v) => !Number.isNaN(v))
         .sort((a, b) => a - b);
 
-    const results: Record<keyof typeof ALGORITHMS, { byteLength: number; duration: number }[]> = Object.fromEntries(
-        Object.keys(ALGORITHMS).map((a) => [a, []]),
-    ) as never;
+    const results: Results = Object.fromEntries(Object.keys(ALGORITHMS).map((a) => [a, []])) as never;
 
     for (let i = 0; i < versions.length - 1; i++) {
         const version = versions[i] as number;
         const [f_old, f_new] = await Promise.all([
-            Bun.file(path.join(dataDir, `new_${version}.json`)).json(),
-            Bun.file(path.join(dataDir, `new_${versions[i + 1]}.json`)).json(),
+            readJson(path.join(dataDir, `new_${version}.json`)),
+            readJson(path.join(dataDir, `new_${versions[i + 1]}.json`)),
         ]);
 
         for (const [algorithm, fn] of Object.entries(ALGORITHMS)) {
-            const start = Bun.nanoseconds();
+            const start = process.hrtime.bigint();
             for (let i = 0; i < ITERATIONS; i++) fn(f_old, f_new);
-            const end = Bun.nanoseconds();
-            const duration = (end - start) / ITERATIONS;
+            const end = process.hrtime.bigint();
+            const duration = Number(end - start) / ITERATIONS;
 
             const byteLength = Buffer.byteLength(JSON.stringify(fn(f_old, f_new)), "utf8");
 
@@ -61,7 +64,9 @@ export async function run(source: (typeof SOURCES)[number]) {
         }
     }
 
-    console.log("Done");
-
     return results;
 }
+
+const resultsBySource: Partial<Record<(typeof SOURCES)[number], Results>> = {};
+for (const source of SOURCES) resultsBySource[source] = await run(source);
+console.log(JSON.stringify(resultsBySource));
