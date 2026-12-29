@@ -12,8 +12,7 @@ describe("hash", () => {
         ["negative zero", -0],
         ["positive number", 42],
         ["negative number", -42],
-        // eslint-disable-next-line oxc/approx-constant -- an arbitrary fractional test value, not meant to approximate Math.PI
-        ["fractional number", 3.14159],
+        ["fractional number", 1.25],
         ["NaN", NaN],
         ["Infinity", Infinity],
         ["-Infinity", -Infinity],

@@ -290,8 +290,7 @@ describe("diff - deep recursion safety", () => {
         }
 
         expect(patch).toBeDefined();
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- guaranteed set alongside patch above
-        const result = apply(a!, patch as never);
+        const result = apply(a, patch as never);
         expect(deepEquals(result, b)).toBe(true);
     });
 });

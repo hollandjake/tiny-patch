@@ -9,7 +9,7 @@ function expectSameKeyOrder(source: Json, clone: Json, path = "$"): void {
     const stack: Array<{ source: Json; clone: Json; path: string }> = [{ source, clone, path }];
 
     while (stack.length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- its a test
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the loop only runs while the stack is non-empty
         const { source: currentSource, clone: currentClone, path: currentPath } = stack.pop()!;
 
         if (currentSource === null || typeof currentSource !== "object") continue;
