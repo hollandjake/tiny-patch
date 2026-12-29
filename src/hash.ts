@@ -60,9 +60,10 @@ function hashRecursive(val: Json, h: number): number {
         default:
             try {
                 if (Array.isArray(val)) {
-                    h = mix(h, ARRAY_TAG);
-                    for (let i = 0, l = val.length; i < l; i++) h = hashRecursive(val[i] as Json, h);
-                    return h;
+                    let runningHash = mix(h, ARRAY_TAG);
+                    for (let i = 0, l = val.length; i < l; i++)
+                        runningHash = hashRecursive(val[i] as Json, runningHash);
+                    return runningHash;
                 }
 
                 let acc = 0;
