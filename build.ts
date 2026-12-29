@@ -7,7 +7,7 @@ await build({
     target: "es6",
     fixedExtension: true,
     format: {
-        esm: {},
+        esm: { minify: { compress: true, mangle: true, codegen: false } },
         cjs: {
             outputOptions: {
                 exports: "named",
