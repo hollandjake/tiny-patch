@@ -56,7 +56,13 @@ const records = Object.fromEntries(
 );
 const edited = { ...records, k500: { ...records.k500, name: "edited" } };
 
+const renamed = Object.fromEntries(Object.entries(records).map(([key, value]) => [`new ${key}`, value]));
+const flags = (prefix: string) =>
+    Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`${prefix}${i}`, i % 2 === 0]));
+
 const largeMapScenarios = {
+    "rename 1000 keys": { oldVal: records, newVal: renamed },
+    "rename 1000 flags": { oldVal: flags("old"), newVal: flags("new") },
     "edit in large map (shared)": { oldVal: records, newVal: edited },
     "edit in large map (parsed)": { oldVal: records, newVal: structuredClone(edited) },
 } satisfies Record<string, { oldVal: Json; newVal: Json }>;

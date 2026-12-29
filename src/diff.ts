@@ -59,14 +59,18 @@ export function diff(
         firstByHash: undefined,
         indexed: 0,
         removed: undefined,
+        patchIndexes: undefined,
     };
     const pendingPatch: PendingOp[] = [];
     generateDiff(oldJson, newJson, unchanged, pendingPatch, "", hashCtx);
 
+    let kept = 0;
     for (let i = 0, l = pendingPatch.length; i < l; i++) {
         const patch = pendingPatch[i] as PendingOp;
-        if (patch.op === "remove") pendingPatch[i] = { op: "remove", path: patch.path };
+        if (patch === MOVED) continue;
+        pendingPatch[kept++] = patch.op === "remove" ? { op: "remove", path: patch.path } : patch;
     }
+    if (kept < pendingPatch.length) pendingPatch.length = kept;
 
     const patch = pendingPatch as Maxi.Patch;
 
@@ -310,17 +314,52 @@ function generateObjectDiff(
             }
         }
 
-        const previousIndex = unchanged.removed?.has(newVal) ? findValueInPatch(newVal, patches) : -1;
-        const previous = previousIndex !== -1 ? patches[previousIndex] : undefined;
-
-        if (previous !== undefined && previous.op === "remove" && canDelayRemove(previousIndex, patches)) {
-            const oldPath = previous.path;
-            patches.splice(previousIndex, 1);
+        const oldPath = unchanged.removed?.has(newVal) ? takeRemoved(newVal, unchanged, patches) : undefined;
+        if (oldPath !== undefined) {
             patches.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
         } else {
             patches.push({ op: "add", path: `${path}/${encodeSegment(newKey)}`, value: deepClone<Json>(newVal) });
         }
     }
+}
+
+const MOVED: PendingOp = { op: "remove", path: "" };
+const PATCH_SCAN_LENGTH = 32;
+
+function takeRemoved(
+    value: MaybeReadonly<Json | undefined>,
+    unchanged: Unchanged,
+    patches: PendingOp[],
+): string | undefined {
+    const index = patches.length > PATCH_SCAN_LENGTH ? indexPatch(unchanged, patches) : undefined;
+    const position = index === undefined ? findValueInPatch(value, patches) : findIndexedValue(value, patches, index);
+    const op = patches[position];
+    if (op?.op !== "remove" || !canDelayRemove(position, op.path, patches, index)) return undefined;
+    if (index === undefined) patches.splice(position, 1);
+    else patches[position] = MOVED;
+    return op.path;
+}
+
+function indexPatch(unchanged: Unchanged, patches: PendingOp[]): PatchIndex {
+    unchanged.patchIndexes ??= new Map();
+    const index = unchanged.patchIndexes.get(patches) ?? { indexed: 0, byValue: new Map(), unaffected: new Map() };
+    if (index.indexed === 0) unchanged.patchIndexes.set(patches, index);
+
+    for (; index.indexed < patches.length; index.indexed++) {
+        const op = patches[index.indexed];
+        if (!("value" in op) || Number.isNaN(op.value)) continue;
+        const same = index.byValue.get(op.value);
+        if (same === undefined) index.byValue.set(op.value, { positions: [index.indexed], next: 0 });
+        else same.positions.push(index.indexed);
+    }
+    return index;
+}
+
+function findIndexedValue(value: MaybeReadonly<Json | undefined>, patches: PendingOp[], index: PatchIndex): number {
+    const same = index.byValue.get(value);
+    if (same === undefined) return -1;
+    while (patches[same.positions[same.next]] === MOVED) same.next++;
+    return same.positions[same.next] ?? -1;
 }
 
 function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, patches: PendingOp[]): number {
@@ -331,14 +370,30 @@ function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, patches: Pe
     return -1;
 }
 
-function canDelayRemove(removeIndex: number, patches: PendingOp[]): boolean {
-    const removedPath = (patches[removeIndex] as PendingOp).path;
-
-    for (let i = removeIndex + 1, l = patches.length; i < l; i++) {
-        const p = patches[i] as PendingOp;
-        if (affectsPath(p.path, removedPath) || ("from" in p && affectsPath(p.from, removedPath))) return false;
+function findAffecting(path: string, patches: PendingOp[], start: number): number {
+    for (let i = start, l = patches.length; i < l; i++) {
+        if (affectsRemove(patches[i], path)) return i;
     }
-    return true;
+    return patches.length;
+}
+
+function canDelayRemove(position: number, path: string, patches: PendingOp[], index: PatchIndex | undefined): boolean {
+    if (index === undefined) return findAffecting(path, patches, position + 1) === patches.length;
+
+    const parent = path.slice(0, path.lastIndexOf("/"));
+    let range = index.unaffected.get(parent);
+    if (range === undefined || position >= range.end) {
+        range = { start: position + 1, end: position + 1 };
+        index.unaffected.set(parent, range);
+    }
+    range.end = findAffecting(path, patches, range.end);
+    if (range.end < patches.length) return false;
+    while (range.start > position + 1 && !affectsRemove(patches[range.start - 1], path)) range.start--;
+    return range.start <= position + 1;
+}
+
+function affectsRemove(op: PendingOp, removedPath: string): boolean {
+    return op !== MOVED && (affectsPath(op.path, removedPath) || ("from" in op && affectsPath(op.from, removedPath)));
 }
 
 const DIGIT_0 = 48;
@@ -708,4 +763,11 @@ type Unchanged = UnchangedList & {
     firstByHash: Map<number, number> | undefined;
     indexed: number;
     removed: Set<unknown> | undefined;
+    patchIndexes: Map<PendingOp[], PatchIndex> | undefined;
+};
+
+type PatchIndex = {
+    indexed: number;
+    byValue: Map<unknown, { positions: number[]; next: number }>;
+    unaffected: Map<string, { start: number; end: number }>;
 };
