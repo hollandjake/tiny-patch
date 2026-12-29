@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { deepFreeze } from "./deepFreeze";
-import { MissingError, TestError } from "./error";
+import { MissingError, PointerError, TestError } from "./error";
+import type { Op } from "./patch";
 import type { Json } from "./types";
 
 describe("Spec Compliance", () => {
@@ -192,6 +193,116 @@ describe("Extended Spec", () => {
                 preserveKeyOrder: true,
             });
             expect(Object.keys((result as any).qux)).toEqual(["corge", "thud"]);
+        });
+        describe("runs of renames within one object", () => {
+            const move = (from: string, path: string): Op => ({ op: "move", from, path });
+            const base = { a: 1, b: 2, c: 3, d: 4 };
+
+            test.for<[string, Json, Op[], string]>([
+                ["one", base, [move("/b", "/x")], '{"a":1,"x":2,"c":3,"d":4}'],
+                ["two", base, [move("/c", "/y"), move("/a", "/x")], '{"x":1,"b":2,"y":3,"d":4}'],
+                [
+                    "minified",
+                    base,
+                    [
+                        [">", "/c", "/y"],
+                        [">", "/a", "/x"],
+                    ],
+                    '{"x":1,"b":2,"y":3,"d":4}',
+                ],
+                [
+                    "nested, followed by another op",
+                    { o: base, p: 1 },
+                    [move("/o/a", "/o/x"), move("/o/b", "/o/y"), { op: "remove", path: "/o/x" }],
+                    '{"o":{"y":2,"c":3,"d":4},"p":1}',
+                ],
+                [
+                    "switching to another object",
+                    { o: base, p: { a: 1, b: 2 } },
+                    [move("/o/a", "/o/x"), move("/o/b", "/o/y"), move("/p/a", "/p/x"), move("/p/b", "/o/z")],
+                    '{"o":{"x":1,"y":2,"c":3,"d":4,"z":2},"p":{"x":1}}',
+                ],
+                ["chained", base, [move("/a", "/x"), move("/x", "/y"), move("/y", "/z")], '{"z":1,"b":2,"c":3,"d":4}'],
+                ["onto a freed key", base, [move("/a", "/x"), move("/b", "/a")], '{"x":1,"a":2,"c":3,"d":4}'],
+                ["onto an existing key", base, [move("/a", "/x"), move("/b", "/d")], '{"x":1,"c":3,"d":2}'],
+                ["onto a key added by the run", base, [move("/a", "/x"), move("/b", "/x")], '{"x":2,"c":3,"d":4}'],
+                [
+                    "onto itself",
+                    base,
+                    [move("/a", "/x"), move("/b", "/b"), move("/c", "/z")],
+                    '{"x":1,"b":2,"z":3,"d":4}',
+                ],
+                [
+                    "from integer-like keys",
+                    { 1: "one", 2: "two", a: 1 },
+                    [move("/1", "/x"), move("/2", "/y")],
+                    '{"y":"two","x":"one","a":1}',
+                ],
+                ["to integer-like keys", base, [move("/a", "/5"), move("/b", "/3")], '{"3":2,"5":1,"c":3,"d":4}'],
+                [
+                    "escaped keys",
+                    { "a/b": 1, "c~d": 2 },
+                    [move("/a~1b", "/x~1"), move("/c~0d", "/y~0")],
+                    '{"x/":1,"y~":2}',
+                ],
+                ["from an empty key", { a: 1, "": 2 }, [move("/", "/x"), move("/a", "/y")], '{"y":1,"x":2}'],
+                ["first onto an empty key", base, [move("/a", "/"), move("/b", "/x")], '{"":1,"x":2,"c":3,"d":4}'],
+                ["later onto an empty key", base, [move("/a", "/x"), move("/b", "/")], '{"x":1,"":2,"c":3,"d":4}'],
+                [
+                    "below an empty key",
+                    { "": base },
+                    [move("//a", "//"), move("//b", "//y")],
+                    '{"":{"":1,"y":2,"c":3,"d":4}}',
+                ],
+                ["to -", base, [move("/a", "/x"), move("/b", "/-")], '{"x":1,"-":2,"c":3,"d":4}'],
+                ["from -", { a: 1, "-": 2 }, [move("/a", "/x"), move("/-", "/y")], '{"x":1,"y":2}'],
+                [
+                    "below a - key",
+                    { "-": base },
+                    [move("/-/a", "/-/x"), move("/-/b", "/-/y")],
+                    '{"-":{"x":1,"y":2,"c":3,"d":4}}',
+                ],
+                [
+                    "between a key and its empty child",
+                    { a: { "": 1, b: 2 }, c: 3 },
+                    [move("/a/", "/a/x"), move("/a/b", "/a/"), move("/a", "/z")],
+                    '{"z":{"x":1,"":2},"c":3}',
+                ],
+            ])("%s", ([, target, patch, expected]) => {
+                expect(JSON.stringify(apply(target, patch, { preserveKeyOrder: true }))).toBe(expected);
+            });
+
+            test("keeps an own __proto__ key", () => {
+                const target = JSON.parse('{"a":1,"__proto__":{"p":1},"b":2}');
+                const result = apply(target, [move("/a", "/x"), move("/b", "/y")], { preserveKeyOrder: true });
+                expect(JSON.stringify(result)).toBe('{"x":1,"__proto__":{"p":1},"y":2}');
+            });
+
+            test.for<[string, Op, new (...args: any[]) => Error, string]>([
+                ["a missing key", move("/nope", "/y"), MissingError, "Value required at path: 'nope'"],
+                ["an already renamed key", move("/a", "/y"), MissingError, "Value required at path: 'a'"],
+                [
+                    "from __proto__",
+                    move("/__proto__", "/y"),
+                    PointerError,
+                    "Forbidden key '__proto__' in pointer '__proto__'",
+                ],
+                [
+                    "to __proto__",
+                    move("/b", "/__proto__"),
+                    PointerError,
+                    "Forbidden key '__proto__' in pointer '__proto__'",
+                ],
+            ])("still throws part way through for %s", ([, op, errorClass, message]) => {
+                const run = () => apply(base, [move("/c", "/w"), move("/a", "/x"), op], { preserveKeyOrder: true });
+                expect(run).toThrow(errorClass);
+                expect(run).toThrow(message);
+            });
+
+            test("does not read '-' in 'from' as the same element in 'path'", () => {
+                const patch = [move("/l/-/a", "/l/0/x"), move("/l/-/b", "/l/-/y")];
+                expect(() => apply({ l: [{ a: 1, b: 2 }] }, patch, { preserveKeyOrder: true })).toThrow(MissingError);
+            });
         });
     });
 });
