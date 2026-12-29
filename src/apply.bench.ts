@@ -102,5 +102,11 @@ bench.add("rename 50 of 1000 keys and add 50, preserving order", () => {
     apply(manyKeys, mixedPatch, { preserveKeyOrder: true });
 });
 
+const longList = Array.from({ length: 5000 }, (_, i) => i);
+const manyRemovals = Array.from({ length: 500 }, (_, i): Maxi.Op => ({ op: "remove", path: `/${i * 9}` }));
+bench.add("remove 500 of 5000 elements", () => {
+    apply(longList, manyRemovals);
+});
+
 await bench.run();
 console.table(bench.table());

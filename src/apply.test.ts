@@ -425,6 +425,85 @@ describe("readonly support", () => {
     });
 });
 
+describe("many changes in a large array", () => {
+    const rows = (n: number): Json[] => Array.from({ length: n }, (_, id) => ({ id }));
+    const removals = (count: number, distance: number): Op[] =>
+        Array.from({ length: count }, (_, i) => ({ op: "remove", path: `/list/${i * (distance - 1)}` }));
+
+    test.each([
+        [4095, 100],
+        [4096, 100],
+        [4097, 100],
+        [5000, 15],
+        [5000, 16],
+        [5000, 33],
+        [5000, 500],
+    ])("removes every 10th of %i rows, %i times", (length, count) => {
+        const list = rows(length);
+        const expected = list.filter((_, i) => i % 10 !== 0 || i >= count * 10);
+        expect(apply({ list }, removals(count, 10))).toEqual({ list: expected });
+        expect(list).toHaveLength(length);
+    });
+
+    test("adds and removes in one run, also at the end", () => {
+        const list = rows(5000);
+        const expected = [...list];
+        const patch: Op[] = [];
+        for (let i = 0; i < 40; i++) {
+            patch.push(
+                { op: "remove", path: `/list/${i * 50}` },
+                { op: "add", path: `/list/${i * 50 + 1}`, value: { i } },
+            );
+            expected.splice(i * 50, 1);
+            expected.splice(i * 50 + 1, 0, { i });
+        }
+        for (let i = 0; i < 20; i++) {
+            patch.push({ op: "add", path: `/list/${5000 + i}`, value: i });
+            expected.push(i);
+        }
+        expect(apply({ list }, patch)).toEqual({ list: expected });
+    });
+
+    test("continues after a run is interrupted", () => {
+        const list = rows(5000);
+        const patch: Op[] = [
+            ...removals(50, 10),
+            { op: "replace", path: "/list/0/id", value: "edited" },
+            { op: "remove", path: "/list/3" },
+            ...removals(50, 10),
+        ];
+        const expected = structuredClone(list) as { id: Json }[];
+        for (let i = 0; i < 50; i++) expected.splice(i * 9, 1);
+        expected[0].id = "edited";
+        expected.splice(3, 1);
+        for (let i = 0; i < 50; i++) expected.splice(i * 9, 1);
+        expect(apply({ list }, patch)).toEqual({ list: expected });
+    });
+
+    test.each([
+        ["past the end", { op: "remove", path: "/list/4950" }, MissingError],
+        ["add past the end", { op: "add", path: "/list/4951", value: 1 }, MissingError],
+        ["not a number", { op: "remove", path: "/list/x" }, PointerError],
+        ["with a leading zero", { op: "remove", path: "/list/04000" }, PointerError],
+    ] as [string, Op, typeof MissingError | typeof PointerError][])(
+        "throws for an index %s in a run",
+        (_, op, error) => {
+            const list = rows(5000);
+            expect(() => apply({ list }, [...removals(50, 10), op, ...removals(20, 10)])).toThrow(error);
+            expect(list).toHaveLength(5000);
+        },
+    );
+
+    test("does not share added values with the patch", () => {
+        const value = { a: 1 };
+        const patch = Array.from({ length: 40 }, (_, i): Op => ({ op: "add", path: `/${i}`, value }));
+        const result = apply(rows(5000), patch) as Json[];
+        expect(result[0]).toEqual(value);
+        expect(result[0]).not.toBe(value);
+        expect(result[1]).not.toBe(result[0]);
+    });
+});
+
 describe("copying the target", () => {
     const pass = { op: "test" as const, path: "/foo", value: { bar: [1] } };
 
