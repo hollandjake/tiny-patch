@@ -19,13 +19,21 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
     const maxiPatch = maximize(patch);
     const numPatches = maxiPatch.length;
 
-    let result = deepClone(target);
-
-    if (numPatches === 0) return result;
-
     const preserveKeyOrder = options?.preserveKeyOrder ?? false;
 
-    for (let i = 0, l = numPatches; i < l; i++) {
+    let result = target as Json | undefined;
+    let i = 0;
+
+    for (; i < numPatches; i++) {
+        const op = maxiPatch[i];
+        if (op.op !== "test") break;
+        test(result, op.path, op.value);
+    }
+
+    const next = maxiPatch[i];
+    if (next?.op !== "replace" || next.path !== "") result = deepClone(result);
+
+    for (; i < numPatches; i++) {
         const op = maxiPatch[i];
         switch (op.op) {
             case "add":
@@ -160,7 +168,7 @@ function test(target: Json | undefined, path: string, test: Json | undefined): J
     const tokens = decodePointer(path);
     const [, , value] = evaluatePointer(tokens, target, true);
 
-    if (!deepEquals(value, test)) throw new TestError(value, test);
+    if (!deepEquals(value, test)) throw new TestError(deepClone(value), test);
 
     return target;
 }
