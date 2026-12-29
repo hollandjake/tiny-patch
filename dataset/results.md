@@ -8,6 +8,8 @@ This document outlines the performance of the different available algorithms aga
 
 Documented below is the performance of the different available algorithms against each dataset
 
+Version 1.2.0 of tiny-patch is measured in the same run, to show how it has changed since. Differences of less than about 10% are noise.
+
 
 ### Xignite
 
@@ -18,13 +20,14 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 3756 | 79.528μs | 54.699μs |
-| tiny-patch | 6705 | 80.56μs | 60.111μs |
-| JDR | 6705 | 257.818μs | 135.584μs |
-| Fast-JSON-Patch | 6705 | 38.377μs | 30.833μs |
-| rfc6902 | 6705 | 17529.182μs | 9689.181μs |
-| jiff | 10167 | 158.151μs | 113.146μs |
-| JSON8 patch | 15511 | 2.278μs | 2.452μs |
+| tiny-patch (minified) | 3756 | 42.036μs | 25.755μs |
+| tiny-patch | 6705 | 41.859μs | 26.928μs |
+| tiny-patch 1.2.0 | 6705 | 65.2μs | 39.522μs |
+| JDR | 6705 | 131.993μs | 71.253μs |
+| Fast-JSON-Patch | 6705 | 22.585μs | 14.249μs |
+| rfc6902 | 6705 | 8677.227μs | 4681.485μs |
+| jiff | 10167 | 88.349μs | 60.503μs |
+| JSON8 patch | 15511 | 1.173μs | 0.911μs |
 
 ### Stackoverflow
 
@@ -35,13 +38,14 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 2042 | 47.066μs | 36.631μs |
-| tiny-patch | 2262 | 53.294μs | 42.837μs |
-| rfc6902 | 2262 | 6367.211μs | 4004.342μs |
-| JDR | 2297 | 175.277μs | 83.89μs |
-| jiff | 2349 | 112.768μs | 74.35μs |
-| JSON8 patch | 11749 | 4.519μs | 6.34μs |
-| Fast-JSON-Patch | 23622 | 33.438μs | 34.348μs |
+| tiny-patch (minified) | 2042 | 26.268μs | 18.351μs |
+| tiny-patch | 2262 | 26.907μs | 19.868μs |
+| rfc6902 | 2262 | 3034.867μs | 1956.137μs |
+| tiny-patch 1.2.0 | 2297 | 42.574μs | 26.359μs |
+| JDR | 2297 | 83.913μs | 47.911μs |
+| jiff | 2349 | 60.922μs | 40.459μs |
+| JSON8 patch | 11749 | 1.619μs | 1.454μs |
+| Fast-JSON-Patch | 23622 | 19.823μs | 15.723μs |
 
 ### Twitter
 
@@ -52,19 +56,20 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 3885 | 364.038μs | 281.884μs |
-| tiny-patch | 4898 | 398.71μs | 290.768μs |
-| rfc6902 | 4900 | 69477.755μs | 42194.7μs |
-| JDR | 21704 | 1351.95μs | 914.882μs |
-| Fast-JSON-Patch | 37745 | 267.025μs | 225.583μs |
-| jiff | 51080 | 719.042μs | 561.846μs |
-| JSON8 patch | 88479 | 11.908μs | 14.827μs |
+| tiny-patch (minified) | 3885 | 236.559μs | 143.458μs |
+| tiny-patch | 4898 | 246.013μs | 148.657μs |
+| rfc6902 | 4900 | 34275.728μs | 20552.208μs |
+| tiny-patch 1.2.0 | 21704 | 353.623μs | 196.281μs |
+| JDR | 21704 | 676.017μs | 481.411μs |
+| Fast-JSON-Patch | 37745 | 155.579μs | 97.854μs |
+| jiff | 51080 | 393.137μs | 248.983μs |
+| JSON8 patch | 88479 | 6.177μs | 5.411μs |
 
 ## Hardware
-- Manufacturer: AMD
-- Brand: EPYC 9V74 80-Core Processor
-- Speed: 0GHz
+- Manufacturer: Apple
+- Brand: M4 Pro
+- Speed: 2.4GHz
 
 ## Runtimes
-- Node: 24.24.0
+- Node: 22.15.0
 - Bun: 1.5.0

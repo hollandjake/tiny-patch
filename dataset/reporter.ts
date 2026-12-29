@@ -5,7 +5,7 @@ import { Chart, Legend, LinearScale, LineElement, PointElement, ScatterControlle
 import { Canvas } from "skia-canvas";
 import si from "systeminformation";
 import type { Results } from "./runner.ts";
-import { SOURCES } from "./sources.ts";
+import { BASELINE, SOURCES } from "./sources.ts";
 
 Chart.register(ScatterController, LinearScale, PointElement, LineElement, Title, Tooltip, Legend);
 
@@ -35,6 +35,8 @@ This document outlines the performance of the different available algorithms aga
 
 Documented below is the performance of the different available algorithms against each dataset
 
+Version 1.2.0 of tiny-patch is measured in the same run, to show how it has changed since. Differences of less than about 10% are noise.
+
 `);
 
 for (const source of SOURCES) {
@@ -60,7 +62,7 @@ for (const source of SOURCES) {
         .sort((a, b) => a.size - b.size)
         .map(({ library, size }) => {
             const durations = byRuntime.map(({ results }) =>
-                formatDurationString(mean(results[library as keyof Results].map((r) => r.duration))),
+                formatDurationString(mean(results[library].map((r) => r.duration))),
             );
             return `| ${library} | ${Math.floor(size)} | ${durations.join(" | ")} |`;
         });
@@ -85,8 +87,7 @@ await docWriter.write(
     `
 ## Hardware
 - Manufacturer: ${cpuStats.manufacturer}
-- Brand: ${cpuStats.brand}
-- Speed: ${cpuStats.speed}GHz
+- Brand: ${cpuStats.brand}${cpuStats.speed > 0 ? `\n- Speed: ${cpuStats.speed}GHz` : ""}
 
 ## Runtimes
 ${measured.map(({ name, version }) => `- ${name}: ${version}`).join("\n")}
@@ -106,7 +107,7 @@ function mean(values: number[]): number {
 }
 
 async function generateChart(title: string, unit: string, series: Series[], outPath: string) {
-    const KEYS = Object.keys(series[0].results).filter((library) => library !== "rfc6902");
+    const KEYS = Object.keys(series[0].results).filter((library) => library !== "rfc6902" && library !== BASELINE);
     const isComparison = series.length > 1;
 
     const canvas = new Canvas(100 * KEYS.length, 400);
