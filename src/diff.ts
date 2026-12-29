@@ -65,8 +65,7 @@ export function diff(
         lookups: 0,
         firstByHash: undefined,
         indexed: 0,
-        removed: [],
-        removedValues: undefined,
+        removedCount: 0,
         editedCopies: undefined,
         patchIndex: undefined,
     };
@@ -252,7 +251,7 @@ function generateObjectDiff(
             generateDiff(oldValue, newValue, unchanged, patches, `${path}/${encodeSegment(oldKey)}`, hashCtx);
         } else {
             removed = true;
-            unchanged.removed.push(oldValue);
+            unchanged.removedCount++;
             patches.ops.push({ op: "remove", path: `${path}/${encodeSegment(oldKey)}`, value: oldValue });
         }
     }
@@ -280,23 +279,13 @@ function generateObjectDiff(
             }
         }
 
-        const oldPath = wasRemoved(newVal, unchanged) ? takeRemoved(newVal, unchanged, patches) : undefined;
+        const oldPath = unchanged.removedCount > 0 ? takeRemoved(newVal, unchanged, patches) : undefined;
         if (oldPath !== undefined) {
             patches.ops.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
         } else {
             patches.ops.push({ op: "add", path: `${path}/${encodeSegment(newKey)}`, value: deepClone<Json>(newVal) });
         }
     }
-}
-
-function wasRemoved(value: unknown, unchanged: Unchanged): boolean {
-    const { removed } = unchanged;
-    if (removed.length > 0) {
-        unchanged.removedValues ??= new ValueMap();
-        for (const removedValue of removed) unchanged.removedValues.set(removedValue, true);
-        removed.length = 0;
-    }
-    return unchanged.removedValues?.get(value) === true;
 }
 
 const MOVED: PendingOp = { op: "remove", path: "" };
@@ -307,56 +296,65 @@ function takeRemoved(
     unchanged: Unchanged,
     { ops, start }: PatchScope,
 ): string | undefined {
-    const index = ops.length - start > PATCH_SCAN_LENGTH ? indexPatch(unchanged, ops) : undefined;
-    const position =
-        index === undefined ? findValueInPatch(value, ops, start) : findIndexedValue(value, ops, start, index);
-    const op = ops[position];
-    if (op?.op !== "remove") return undefined;
-    if (index === undefined) {
-        if (hasAffecting(op.path, ops, position + 1)) return undefined;
-        ops.splice(position, 1);
-    } else {
-        if (hasIndexedAffecting(position, index)) return undefined;
-        ops[position] = MOVED;
-    }
-    return op.path;
-}
-
-function indexPatch(unchanged: Unchanged, ops: PendingOp[]): PatchIndex {
-    unchanged.patchIndex ??= { byValue: new ValueMap(), parents: [], path: "", node: createPathNode(0, undefined) };
-    const index = unchanged.patchIndex;
-    const { byValue, parents } = index;
-
-    for (let position = parents.length; position < ops.length; position++) {
+    if (ops.length - start <= PATCH_SCAN_LENGTH) {
+        const position = findValueInPatch(value, ops, start);
         const op = ops[position];
-        parents.push(op === MOVED ? undefined : indexPath(op.path, position, op.op === "remove", index));
-        if ("from" in op) indexPath(op.from, position, false, index);
-        if (!("value" in op) || Number.isNaN(op.value)) continue;
-        const same = byValue.get(op.value);
-        if (same === undefined) byValue.set(op.value, { positions: [position], first: 0, next: undefined });
-        else same.positions.push(position);
+        if (op?.op !== "remove" || hasAffecting(op.path, ops, position + 1)) return undefined;
+        ops.splice(position, 1);
+        unchanged.removedCount--;
+        return op.path;
     }
-    return index;
+
+    unchanged.patchIndex ??= {
+        removes: new ValueMap(),
+        repeated: undefined,
+        indexed: 0,
+        removesIndexed: 0,
+        others: undefined,
+        parents: [],
+        path: "",
+        node: createPathNode(0, undefined),
+    };
+    const index = unchanged.patchIndex;
+    if (index.removesIndexed < unchanged.removedCount) indexRemoves(ops, unchanged.removedCount, index);
+    const same = index.repeated?.get(value);
+    const position = same === undefined ? index.removes.get(value) : findRepeated(same, ops, start);
+    if (position === undefined || position < start || ops[position] === MOVED) return undefined;
+
+    indexPaths(ops, index);
+    const firstOther = findFrom(index.others?.get(value), start);
+    if (firstOther < position || hasIndexedAffecting(position, index)) return undefined;
+    const { path } = ops[position];
+    ops[position] = MOVED;
+    return path;
 }
 
-function findIndexedValue(
-    value: MaybeReadonly<Json | undefined>,
-    ops: PendingOp[],
-    start: number,
-    index: PatchIndex,
-): number {
-    const same = index.byValue.get(value);
-    if (same === undefined) return -1;
+function indexRemoves(ops: PendingOp[], count: number, index: PatchIndex): void {
+    for (; index.removesIndexed < count && index.indexed < ops.length; index.indexed++) {
+        const op = ops[index.indexed];
+        if (op.op !== "remove" || !("value" in op)) continue;
+        index.removesIndexed++;
+        if (Number.isNaN(op.value)) continue;
+        if (index.repeated === undefined) {
+            if (!index.removes.set(op.value, index.indexed)) continue;
+            index.repeated = new ValueMap();
+            index.removes = new ValueMap();
+            index.indexed = -1;
+            index.removesIndexed = 0;
+            continue;
+        }
+        const same = index.repeated.get(op.value);
+        if (same === undefined) index.repeated.set(op.value, { positions: [index.indexed], first: 0, next: undefined });
+        else same.positions.push(index.indexed);
+    }
+}
+
+function findRepeated(same: Positions, ops: PendingOp[], start: number): number | undefined {
     const { positions } = same;
     while (ops[positions[same.first]] === MOVED) same.first++;
     let i = same.first;
-    if (i === positions.length) return -1;
     if (positions[i] >= start) return positions[i];
-    for (let high = positions.length; i < high;) {
-        const middle = (i + high) >> 1;
-        if (positions[middle] < start) i = middle + 1;
-        else high = middle;
-    }
+    i = lowerBound(positions, start, i);
     while (ops[positions[i]] === MOVED) {
         same.next ??= positions.map((_, k) => k + 1);
         while (same.next.length < positions.length) same.next.push(same.next.length + 1);
@@ -364,7 +362,36 @@ function findIndexedValue(
         if (ops[positions[following]] === MOVED) same.next[i] = same.next[following];
         i = following;
     }
-    return positions[i] ?? -1;
+    return positions[i];
+}
+
+function lowerBound(positions: number[], start: number, from: number): number {
+    let low = from;
+    for (let high = positions.length; low < high;) {
+        const middle = (low + high) >> 1;
+        if (positions[middle] < start) low = middle + 1;
+        else high = middle;
+    }
+    return low;
+}
+
+function findFrom(positions: number[] | undefined, start: number): number {
+    return positions?.[lowerBound(positions, start, 0)] ?? Infinity;
+}
+
+function indexPaths(ops: PendingOp[], index: PatchIndex): void {
+    const { parents } = index;
+    for (let position = parents.length; position < ops.length; position++) {
+        const op = ops[position];
+        const isRemove = op.op === "remove";
+        parents.push(op === MOVED ? undefined : indexPath(op.path, position, isRemove, index));
+        if ("from" in op) indexPath(op.from, position, false, index);
+        if (isRemove || !("value" in op) || (typeof op.value === "object" && op.value !== null)) continue;
+        index.others ??= new ValueMap();
+        const same = index.others.get(op.value);
+        if (same === undefined) index.others.set(op.value, [position]);
+        else same.push(position);
+    }
 }
 
 function createPathNode(length: number, parent: PathNode | undefined): PathNode {
@@ -983,8 +1010,7 @@ type Unchanged = UnchangedList & {
     lookups: number;
     firstByHash: ValueMap<number> | undefined;
     indexed: number;
-    removed: unknown[];
-    removedValues: ValueMap<true> | undefined;
+    removedCount: number;
     editedCopies: Set<unknown> | undefined;
     patchIndex: PatchIndex | undefined;
 };
@@ -999,8 +1025,14 @@ type PathNode = {
     children: Map<string, PathNode> | undefined;
 };
 
+type Positions = { positions: number[]; first: number; next: number[] | undefined };
+
 type PatchIndex = {
-    byValue: ValueMap<{ positions: number[]; first: number; next: number[] | undefined }>;
+    removes: ValueMap<number>;
+    repeated: ValueMap<Positions> | undefined;
+    indexed: number;
+    removesIndexed: number;
+    others: ValueMap<number[]> | undefined;
     parents: (PathNode | undefined)[];
     path: string;
     node: PathNode;
