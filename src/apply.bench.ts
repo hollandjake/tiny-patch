@@ -1,6 +1,7 @@
 import { withCodSpeed } from "@codspeed/tinybench-plugin";
 import { Bench } from "tinybench";
 import { apply } from "./apply";
+import { TestError } from "./error";
 import type { Maxi } from "./patch";
 import type { Json } from "./types";
 
@@ -61,6 +62,23 @@ Object.entries(actions).forEach(([action, { base, op }]) => {
     bench.add(action, () => {
         apply(base, [op]);
     });
+});
+
+const rows = {
+    version: 2,
+    rows: Array.from({ length: 1000 }, (_, id) => ({ id, name: `user ${id}`, tags: ["a", "b"] })),
+};
+
+bench.add("failed leading test, 1000 rows", () => {
+    try {
+        apply(rows, [{ op: "test", path: "/version", value: 1 }]);
+    } catch (e) {
+        if (!(e instanceof TestError)) throw e;
+    }
+});
+
+bench.add("replace root, 1000 rows", () => {
+    apply(rows, [{ op: "replace", path: "", value: {} }]);
 });
 
 await bench.run();

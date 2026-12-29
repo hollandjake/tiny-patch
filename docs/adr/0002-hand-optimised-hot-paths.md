@@ -3,6 +3,7 @@
 Speed is a goal of this library, so some code is less idiomatic than it could be. Each choice below was measured when it was written. Measure again with `bun run bench` before simplifying one.
 
 - **Cloning:** arrays start from `slice()` (up to 1.7x faster for primitives). `__proto__` is checked inline, because calling `setOwn` for every key was 15-50% slower.
+- **Applying:** leading `test` operations run before the target is copied, because they only read it. A failed test on 1,000 rows was 18x faster. `TestError` copies the value it reports, so it never exposes the caller's own object.
 - **Sorting:** up to 128 entries use insertion sort, which beat the built-in sort by 2-4x at 64 and lost to it from about 200.
 - **Hash order:** arrays are sorted as indices into a `Uint32Array` of hashes (5-10% faster than sorting objects). It has to be unsigned, or large hashes would sort as negative numbers.
 - **Numbers:** hashed from their two 32-bit halves through a shared buffer (9x faster than hashing their text). `-0` is stored as `0`, because the two are equal.

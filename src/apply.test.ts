@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { deepFreeze } from "./deepFreeze";
-import { MissingError } from "./error";
+import { MissingError, TestError } from "./error";
 import type { Json } from "./types";
 
 describe("Spec Compliance", () => {
@@ -216,5 +216,66 @@ describe("readonly support", () => {
     test("still accepts an ordinary mutable target", () => {
         const a = { foo: "bar" };
         expect(apply(a, [{ op: "add", path: "/baz", value: "qux" }])).toEqual({ foo: "bar", baz: "qux" });
+    });
+});
+
+describe("copying the target", () => {
+    const pass = { op: "test" as const, path: "/foo", value: { bar: [1] } };
+
+    test.each([1, 2])("%i passing tests and nothing else still return a deep copy", (count) => {
+        const a = { foo: { bar: [1] } };
+        const result = apply(a, Array(count).fill(pass)) as typeof a;
+        expect(result).toEqual(a);
+        expect(result).not.toBe(a);
+        expect(result.foo).not.toBe(a.foo);
+        expect(result.foo.bar).not.toBe(a.foo.bar);
+    });
+
+    test("ops after a leading test do not touch the target", () => {
+        const a = deepFreeze<Json>({ foo: { bar: [1] } });
+        const after = { ...pass, value: { bar: [1, 2] } };
+        expect(apply(a, [pass, { op: "add", path: "/foo/bar/-", value: 2 }, after])).toEqual({ foo: { bar: [1, 2] } });
+    });
+
+    test("replacing the root shares nothing with the target or the patch", () => {
+        const a = deepFreeze<Json>({ foo: { bar: [1] } });
+        const value: Json = { baz: {} };
+        deepFreeze(value);
+        const result = apply(a, [pass, { op: "replace", path: "", value }, { op: "add", path: "/baz/qux", value: 1 }]);
+        expect(result).toEqual({ baz: { qux: 1 } });
+        expect(value).toEqual({ baz: {} });
+    });
+
+    test("replacing an empty key does not touch the target", () => {
+        const a = { "": 1, foo: { bar: [1] } };
+        const result = apply(a, [pass, { op: "replace", path: "/", value: 2 }]) as typeof a;
+        expect(result).toEqual({ "": 2, foo: { bar: [1] } });
+        expect(a[""]).toBe(1);
+        expect(result.foo).not.toBe(a.foo);
+    });
+
+    test("a failed test exposes a copy of the value, not the target's own object", () => {
+        const a = { foo: { bar: [1] } };
+        let error: unknown;
+        try {
+            apply(a, [{ op: "test", path: "/foo", value: 1 }]);
+        } catch (e) {
+            error = e;
+        }
+        expect(error).toBeInstanceOf(TestError);
+        const { actual } = error as TestError;
+        expect(actual).toEqual(a.foo);
+        expect(actual).not.toBe(a.foo);
+        expect((actual as typeof a.foo).bar).not.toBe(a.foo.bar);
+    });
+
+    test("a failed leading test does not read the rest of the target", () => {
+        const a = {
+            version: 1,
+            get rows(): Json {
+                throw new Error("read");
+            },
+        };
+        expect(() => apply(a, [{ op: "test", path: "/version", value: 2 }])).toThrow(TestError);
     });
 });
