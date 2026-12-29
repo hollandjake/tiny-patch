@@ -1,8 +1,8 @@
 import type { DeepMutable, DeepReadonly, Json, JsonArray, JsonObject } from "./types";
 import { setOwn } from "./utils";
 
+export function deepClone<T extends DeepReadonly<Json> | undefined>(val: T): DeepMutable<T>;
 export function deepClone<T extends Json | undefined>(val: DeepReadonly<T>): DeepMutable<T>;
-export function deepClone<T extends Json | undefined>(val: T): DeepMutable<T>;
 export function deepClone<T extends Json | undefined>(val: T): DeepMutable<T> {
     if (val === undefined) return val as DeepMutable<T>;
     return cloneRecursive(val) as DeepMutable<T>;
