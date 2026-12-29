@@ -118,6 +118,19 @@ describe("diff of deeply nested arrays", () => {
         expect(apply(from, patch)).toEqual(to);
     });
 
+    test("skips a repeated value that an earlier array element lost", () => {
+        const keys = (prefix: string) =>
+            Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`${prefix}${i}`, true]));
+        const from: Json = [{ lost: true, id: 1 }, keys("old")];
+        const to: Json = [{ id: 1 }, keys("new")];
+        const patch = diff(from, to);
+
+        expect(patch[0]).toEqual({ op: "remove", path: "/0/lost" });
+        expect(patch.slice(1).every((op) => op.op === "move" && op.from.startsWith("/1/old"))).toBe(true);
+        expect(patch).toHaveLength(61);
+        expect(apply(from, patch)).toEqual(to);
+    });
+
     test("takes repeated values in order, also after some were moved", () => {
         const keys = (prefix: string, count: number) =>
             Object.fromEntries(Array.from({ length: count }, (_, i) => [`${prefix}${i}`, true]));

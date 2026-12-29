@@ -367,7 +367,7 @@ function indexPatch(unchanged: Unchanged, ops: PendingOp[]): PatchIndex {
         if ("from" in op) indexPath(op.from, position, false, index);
         if (!("value" in op) || Number.isNaN(op.value)) continue;
         const same = byValue.get(op.value);
-        if (same === undefined) byValue.set(op.value, { positions: [position], next: undefined });
+        if (same === undefined) byValue.set(op.value, { positions: [position], first: 0, next: undefined });
         else same.positions.push(position);
     }
     return index;
@@ -382,7 +382,10 @@ function findIndexedValue(
     const same = index.byValue.get(value);
     if (same === undefined) return -1;
     const { positions } = same;
-    let i = 0;
+    while (ops[positions[same.first]] === MOVED) same.first++;
+    let i = same.first;
+    if (i === positions.length) return -1;
+    if (positions[i] >= start) return positions[i];
     for (let high = positions.length; i < high;) {
         const middle = (i + high) >> 1;
         if (positions[middle] < start) i = middle + 1;
@@ -1002,7 +1005,7 @@ type PathNode = {
 };
 
 type PatchIndex = {
-    byValue: Map<unknown, { positions: number[]; next: number[] | undefined }>;
+    byValue: Map<unknown, { positions: number[]; first: number; next: number[] | undefined }>;
     parents: (PathNode | undefined)[];
     path: string;
     node: PathNode;
