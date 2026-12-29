@@ -18,13 +18,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 3756 | 43.499μs |
-| tiny-patch | 6705 | 52.343μs |
-| JDR | 6705 | 93.755μs |
-| Fast-JSON-Patch | 6705 | 21.996μs |
-| rfc6902 | 6705 | 5358.589μs |
-| jiff | 10167 | 68.238μs |
-| JSON8 patch | 15511 | 1.674μs |
+| tiny-patch (minified) | 3756 | 40.572μs |
+| tiny-patch | 6705 | 46.983μs |
+| JDR | 6705 | 77.279μs |
+| Fast-JSON-Patch | 6705 | 15.833μs |
+| rfc6902 | 6705 | 4578.189μs |
+| jiff | 10167 | 60.194μs |
+| JSON8 patch | 15511 | 1.584μs |
 
 ### Stackoverflow
 
@@ -35,13 +35,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 2077 | 25.916μs |
-| rfc6902 | 2262 | 2138.689μs |
-| tiny-patch | 2297 | 33.61μs |
-| JDR | 2297 | 69.015μs |
-| jiff | 2349 | 47.853μs |
-| JSON8 patch | 11749 | 2.704μs |
-| Fast-JSON-Patch | 23622 | 20.563μs |
+| tiny-patch (minified) | 2077 | 22.7μs |
+| rfc6902 | 2262 | 1842.296μs |
+| tiny-patch | 2297 | 26.112μs |
+| JDR | 2297 | 51.617μs |
+| jiff | 2349 | 43.406μs |
+| JSON8 patch | 11749 | 3.815μs |
+| Fast-JSON-Patch | 23622 | 19.584μs |
 
 ### Twitter
 
@@ -52,13 +52,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| rfc6902 | 4900 | 23193.535μs |
-| tiny-patch (minified) | 17276 | 222.88μs |
-| tiny-patch | 21704 | 234.404μs |
-| JDR | 21704 | 652.952μs |
-| Fast-JSON-Patch | 37745 | 160.153μs |
-| jiff | 51080 | 372.171μs |
-| JSON8 patch | 88479 | 8.432μs |
+| rfc6902 | 4900 | 19419.192μs |
+| tiny-patch (minified) | 17276 | 198.158μs |
+| JDR | 21704 | 488.112μs |
+| tiny-patch | 21714 | 210.922μs |
+| Fast-JSON-Patch | 37745 | 122.358μs |
+| jiff | 51080 | 238.958μs |
+| JSON8 patch | 88479 | 7.64μs |
 
 ## Hardware
 - Manufacturer: Apple

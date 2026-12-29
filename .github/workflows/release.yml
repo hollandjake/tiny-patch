@@ -24,6 +24,14 @@ jobs:
           release-type: node
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
+      prs_created: ${{ steps.release.outputs.prs_created }}
+      pr: ${{ steps.release.outputs.pr }}
+  report:
+    needs: release
+    if: ${{ needs.release.outputs.prs_created == 'true' }}
+    uses: ./.github/workflows/report.yml
+    with:
+      branch: ${{ fromJSON(needs.release.outputs.pr).headBranchName }}
   publish:
     needs: release
     if: ${{ needs.release.outputs.release_created }}

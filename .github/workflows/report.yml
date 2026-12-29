@@ -1,0 +1,51 @@
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: The branch whose last commit gets the new report
+        required: true
+        type: string
+
+name: report
+
+permissions:
+  contents: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 2
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: 'package.json'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Install report dependencies
+        run: bun install --frozen-lockfile
+        working-directory: dataset
+
+      - name: Generate the report
+        run: bun run report
+        working-directory: dataset
+
+      - name: Add the report to the last commit
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dataset/results.md dataset/graphs
+          git commit --amend --no-edit
+          git push --force-with-lease origin "HEAD:$BRANCH"
