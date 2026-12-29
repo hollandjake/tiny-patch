@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0](https://github.com/hollandjake/tiny-patch/compare/v1.2.2...v2.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* hash() returns different numbers than before for numbers, arrays and objects, so hashes stored from an earlier version no longer match.
+* `diff` no longer follows the JDR algorithm for the order of array operations, so the same change can give different, usually fewer, operations. The patches are still valid RFC 6902.
+
+### Performance Improvements
+
+* apply runs of renames and new keys in one object together ([b12dd5d](https://github.com/hollandjake/tiny-patch/commit/b12dd5d8974a52dd1707910ddb14e6f7bd1527e9))
+* compare nested changes once per diff ([e65093b](https://github.com/hollandjake/tiny-patch/commit/e65093bb070fa6cd836f1ae3ade3d221cb1186e7))
+* compare objects key by key in deepEquals ([1e21b1e](https://github.com/hollandjake/tiny-patch/commit/1e21b1ef8f0139aaa57d1bbec06f01ec02fd317c))
+* diff arrays with few changes without hashing them ([259361c](https://github.com/hollandjake/tiny-patch/commit/259361c741f669e52ce136a4f6836ed569233ae7))
+* diff arrays with the fewest possible moves ([7871dbf](https://github.com/hollandjake/tiny-patch/commit/7871dbf1e6360c5aec5fa1e98d7065eab0863709))
+* give different small objects different hashes ([51edbcb](https://github.com/hollandjake/tiny-patch/commit/51edbcb2d3a33765b0258fa1a57107acdbfd30fb))
+* let bundlers drop unused parts of the ESM build ([d91edf2](https://github.com/hollandjake/tiny-patch/commit/d91edf26214aeef756a37032c265e85af858cfe5))
+
 ## [1.2.2](https://github.com/hollandjake/tiny-patch/compare/v1.2.1...v1.2.2) (2026-12-29)
 
 

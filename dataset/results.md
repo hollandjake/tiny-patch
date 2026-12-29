@@ -18,13 +18,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 3756 | 56.45μs |
-| tiny-patch | 6705 | 63.899μs |
-| JDR | 6705 | 114.494μs |
-| Fast-JSON-Patch | 6705 | 25.336μs |
-| rfc6902 | 6705 | 7066.635μs |
-| jiff | 10167 | 89.202μs |
-| JSON8 patch | 15511 | 2.231μs |
+| tiny-patch (minified) | 3756 | 60.046μs |
+| tiny-patch | 6705 | 65.595μs |
+| JDR | 6705 | 123.774μs |
+| Fast-JSON-Patch | 6705 | 27.91μs |
+| rfc6902 | 6705 | 9335.772μs |
+| jiff | 10167 | 103.289μs |
+| JSON8 patch | 15511 | 2.332μs |
 
 ### Stackoverflow
 
@@ -35,13 +35,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 2077 | 30.074μs |
-| rfc6902 | 2262 | 2884.193μs |
-| tiny-patch | 2297 | 34.046μs |
-| JDR | 2297 | 65.08μs |
-| jiff | 2349 | 55.606μs |
-| JSON8 patch | 11749 | 3.966μs |
-| Fast-JSON-Patch | 23622 | 24.03μs |
+| tiny-patch (minified) | 2042 | 35.036μs |
+| tiny-patch | 2262 | 42.298μs |
+| rfc6902 | 2262 | 3987.679μs |
+| JDR | 2297 | 84.509μs |
+| jiff | 2349 | 73.247μs |
+| JSON8 patch | 11749 | 5.722μs |
+| Fast-JSON-Patch | 23622 | 32.98μs |
 
 ### Twitter
 
@@ -52,15 +52,15 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| rfc6902 | 4900 | 30658.471μs |
-| tiny-patch (minified) | 17276 | 299.707μs |
-| JDR | 21704 | 733.851μs |
-| tiny-patch | 21714 | 308.106μs |
-| Fast-JSON-Patch | 37745 | 167.928μs |
-| jiff | 51080 | 454.173μs |
-| JSON8 patch | 88479 | 11.059μs |
+| tiny-patch (minified) | 3885 | 267.172μs |
+| tiny-patch | 4898 | 316.221μs |
+| rfc6902 | 4900 | 40454.792μs |
+| JDR | 21704 | 835.701μs |
+| Fast-JSON-Patch | 37745 | 216.019μs |
+| jiff | 51080 | 482.426μs |
+| JSON8 patch | 88479 | 11.362μs |
 
 ## Hardware
-- Manufacturer: AMD
-- Brand: EPYC 9V45 96-Core Processor
+- Manufacturer: Intel
+- Brand: Xeon® 6975P-C
 - Speed: 0GHz
