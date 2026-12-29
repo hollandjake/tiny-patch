@@ -82,66 +82,44 @@ function hashRecursive(val: Json, h: number): number {
     }
 }
 
-type ArrayFrame = [kind: 0, array: JsonArray, nextIndex: number, runningHash: number];
-type ObjectFrame = [kind: 1, object: JsonObject, keys: string[], nextIndex: number, seed: number, sum: number];
-type Frame = ArrayFrame | ObjectFrame;
+type Frame = {
+    val: JsonArray | JsonObject;
+    keys: string[] | undefined;
+    index: number;
+    seed: number;
+    running: number;
+};
 
-function pushFrame(stack: Frame[], val: JsonArray | JsonObject, seed: number): void {
-    if (Array.isArray(val)) {
-        stack.push([0, val, 0, mix(seed, ARRAY_TAG)]);
-    } else {
-        stack.push([1, val, Object.keys(val), 0, seed, 0]);
-    }
+function createFrame(val: JsonArray | JsonObject, seed: number): Frame {
+    return Array.isArray(val)
+        ? { val, keys: undefined, index: 0, seed, running: mix(seed, ARRAY_TAG) }
+        : { val, keys: Object.keys(val), index: 0, seed, running: 0 };
 }
 
-function foldIntoParent(parent: Frame, childHash: number): void {
-    if (parent[0] === 0) parent[3] = childHash;
-    else parent[5] = addPair(parent[5], childHash);
-}
-
-function hashIterative(root: JsonArray | JsonObject, seed: number): number {
-    const stack: Frame[] = [];
-    pushFrame(stack, root, seed);
-
+function hashIterative(root: JsonArray | JsonObject, rootSeed: number): number {
+    const stack = [createFrame(root, rootSeed)];
     while (true) {
         const frame = stack[stack.length - 1];
-
-        if (frame[0] === 0) {
-            const arr = frame[1];
-            const index = frame[2];
-            if (index < arr.length) {
-                const child = arr[index] as Json;
-                frame[2] = index + 1;
-                if (child === null || typeof child !== "object") frame[3] = hashPrimitive(frame[3], child);
-                else pushFrame(stack, child, frame[3]);
+        const { val, keys } = frame;
+        let result: number;
+        if (frame.index < (keys ?? (val as JsonArray)).length) {
+            const key = keys === undefined ? frame.index : keys[frame.index];
+            const seed = keys === undefined ? frame.running : mixString(5381, key as string);
+            const child = val[key as never] as Json;
+            frame.index++;
+            if (child !== null && typeof child === "object") {
+                stack.push(createFrame(child, seed));
                 continue;
             }
-
-            const result = mix(frame[3], ARRAY_TAG);
+            result = hashPrimitive(seed, child);
+        } else {
+            result =
+                keys === undefined ? mix(frame.running, ARRAY_TAG) : mix(frame.seed, mix(frame.running, OBJECT_TAG));
             stack.pop();
             if (stack.length === 0) return result;
-            foldIntoParent(stack[stack.length - 1] as Frame, result);
-            continue;
         }
-
-        const obj = frame[1];
-        const keys = frame[2];
-        const index = frame[3];
-        if (index < keys.length) {
-            const key = keys[index] as string;
-            frame[3] = index + 1;
-            const value = obj[key] as Json;
-            const pairSeed = mixString(5381, key);
-            if (value === null || typeof value !== "object")
-                frame[5] = addPair(frame[5], hashPrimitive(pairSeed, value));
-            else pushFrame(stack, value, pairSeed);
-            continue;
-        }
-
-        const result = mix(frame[4], mix(frame[5], OBJECT_TAG));
-        stack.pop();
-        if (stack.length === 0) return result;
-        foldIntoParent(stack[stack.length - 1] as Frame, result);
+        const parent = stack[stack.length - 1];
+        parent.running = parent.keys === undefined ? result : addPair(parent.running, result);
     }
 }
 
@@ -187,8 +165,6 @@ function hashDeepest(root: JsonArray | JsonObject, cache: HashCache): number {
     }
 }
 
-export type HashedValue<T> = { hash: number; index: number; value: T };
-
 export type HashCache = WeakMap<object, number>;
 
 export type HashFn = (val: Json) => number;
@@ -222,51 +198,4 @@ function hashOnce(val: JsonArray | JsonObject, arrayDepth: number, cache: HashCa
         if (!(e instanceof RangeError)) throw e;
         return hashDeepest(val, cache);
     }
-}
-
-const INSERTION_SORT_THRESHOLD = 32;
-const MAX_PACKED_LENGTH = 2 ** 21;
-
-function sortPacked(packed: Float64Array): void {
-    const n = packed.length;
-    if (n > INSERTION_SORT_THRESHOLD) {
-        packed.sort();
-        return;
-    }
-    for (let i = 1; i < n; i++) {
-        const cur = packed[i] as number;
-        let j = i - 1;
-        while (j >= 0 && (packed[j] as number) > cur) {
-            packed[j + 1] = packed[j] as number;
-            j--;
-        }
-        packed[j + 1] = cur;
-    }
-}
-
-export function sortedHashArray<T>(a: readonly T[], ctx: HashContext, matches?: Int32Array): HashedValue<T>[] {
-    if (a.length > MAX_PACKED_LENGTH) {
-        return a
-            .map((value, index) => ({ value, index, hash: cachedHash(value, ctx) >>> 0 }))
-            .filter(({ index }) => matches === undefined || matches[index] === -1)
-            .sort((x, y) => x.hash - y.hash);
-    }
-
-    let n = 0;
-    let packed = new Float64Array(a.length);
-    for (let i = 0, l = a.length; i < l; i++) {
-        if (matches === undefined || matches[i] === -1)
-            packed[n++] = (cachedHash(a[i] as T, ctx) >>> 0) * MAX_PACKED_LENGTH + i;
-    }
-    if (n < packed.length) packed = packed.subarray(0, n);
-    sortPacked(packed);
-
-    const out: HashedValue<T>[] = new Array(n);
-    for (let i = 0; i < n; i++) {
-        const entry = packed[i] as number;
-        const hash = Math.floor(entry / MAX_PACKED_LENGTH);
-        const index = entry - hash * MAX_PACKED_LENGTH;
-        out[i] = { value: a[index] as T, index, hash };
-    }
-    return out;
 }

@@ -34,62 +34,24 @@ function cloneRecursive<T extends Json>(val: T): T {
     }
 }
 
-type Frame =
-    | [source: JsonArray, target: JsonArray, keys: undefined, index: number]
-    | [source: JsonObject, target: JsonObject, keys: string[], index: number];
-
-function pushFrame(stack: Frame[], value: JsonObject | JsonArray): JsonObject | JsonArray {
-    if (Array.isArray(value)) {
-        const target: JsonArray = [];
-        stack.push([value, target, undefined, 0]);
-        return target;
-    }
-    const target: JsonObject = {};
-    stack.push([value, target, Object.keys(value), 0]);
-    return target;
-}
-
 function cloneIterative<T extends Json>(val: T): T {
-    const stack: Frame[] = [];
-    const root = pushFrame(stack, val as JsonObject | JsonArray);
-
-    while (stack.length > 0) {
-        const current = stack[stack.length - 1];
-        const keys = current[2];
-        const index = current[3];
-
-        if (keys === undefined) {
-            const source = current[0];
-            if (index >= source.length) {
-                stack.pop();
-                continue;
-            }
-
-            const value = source[index];
-            current[3]++;
-
+    const root = createTarget(val as JsonObject | JsonArray);
+    const stack = [[val as JsonObject, root]];
+    for (let pair = stack.pop(); pair !== undefined; pair = stack.pop()) {
+        const [source, target] = pair;
+        for (const key of Object.keys(source)) {
+            let value = source[key];
             if (value !== null && typeof value === "object") {
-                current[1][index] = pushFrame(stack, value);
-            } else {
-                current[1][index] = value;
+                const copy = createTarget(value);
+                stack.push([value as JsonObject, copy]);
+                value = copy;
             }
-        } else {
-            if (index >= keys.length) {
-                stack.pop();
-                continue;
-            }
-
-            const key = keys[index];
-            current[3]++;
-
-            const value = current[0][key];
-            if (value !== null && typeof value === "object") {
-                setOwn(current[1], key, pushFrame(stack, value));
-            } else {
-                setOwn(current[1], key, value);
-            }
+            setOwn(target, key, value);
         }
     }
-
     return root as T;
+}
+
+function createTarget(source: JsonObject | JsonArray): JsonObject {
+    return (Array.isArray(source) ? source.slice() : {}) as JsonObject;
 }

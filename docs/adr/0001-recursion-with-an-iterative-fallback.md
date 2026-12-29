@@ -10,4 +10,4 @@
 - The depth that overflows depends on the engine and on what is already on the stack. For nested objects, Bun 1.5 overflowed between 15,000 and 30,000 levels, and Node 22 between 2,000 and 5,000.
 - `hashIterative` can continue a hash that `hashRecursive` started, so only `hash` converts the result to an unsigned number.
 - `diff` hashes too deep values from the bottom up. Every value it hashes is remembered, so no call has to go deeper than one level.
-- Stack frames are tuples, not objects. On V8 this was 10-35% faster for deep input.
+- The fallbacks are written for size, because few documents reach them. For 50,000 rows inside 20,000 levels, comparing takes 10 ms instead of 5 on Node and 13 instead of 4 on Bun, and cloning up to 2.3x as long on Bun.

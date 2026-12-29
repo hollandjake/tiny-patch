@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deepEquals } from "./deepEquals";
-import { cachedHash, hash, type HashContext, sortedHashArray } from "./hash";
+import { cachedHash, hash, type HashContext } from "./hash";
 import type { Json } from "./types";
 
 describe("hash", () => {
@@ -219,95 +219,5 @@ describe("cachedHash", () => {
         cachedHash(a, ctx);
         expect(ctx.cache.has(b)).toBe(false);
         expect(cachedHash(b, ctx)).toBe(hash(b));
-    });
-});
-
-describe("sortedHashArray", () => {
-    function expectSortedByHash<T>(result: ReturnType<typeof sortedHashArray<T>>): void {
-        for (let i = 1; i < result.length; i++) {
-            expect(result[i - 1]?.hash).toBeLessThanOrEqual(result[i]?.hash as number);
-        }
-    }
-
-    test("returns an empty array for an empty input", () => {
-        const ctx: HashContext = { hash, cache: new WeakMap() };
-        expect(sortedHashArray([], ctx)).toEqual([]);
-    });
-
-    test("skips the elements that are already matched", () => {
-        const input = ["a", "b", "c", "d"];
-        const result = sortedHashArray(input, { hash, cache: new WeakMap() }, Int32Array.of(0, -1, 5, -1));
-        expectSortedByHash(result);
-        expect(result.map(({ index }) => index).sort()).toEqual([1, 3]);
-    });
-
-    test("sorts a small array (insertion-sort path) by hash and preserves value/index", () => {
-        const ctx: HashContext = { hash, cache: new WeakMap() };
-        const input: Json[] = ["e", "d", "c", "b", "a", 1, 2, true, null, {}];
-        const result = sortedHashArray(input, ctx);
-
-        expect(result).toHaveLength(input.length);
-        expectSortedByHash(result);
-        for (const entry of result) {
-            expect(entry.value).toBe(input[entry.index]);
-            expect(entry.hash).toBe(hash(input[entry.index] as Json));
-        }
-    });
-
-    test("sorts a large array (native-sort path, above the insertion-sort threshold) correctly", () => {
-        const ctx: HashContext = { hash, cache: new WeakMap() };
-        const input: number[] = Array.from({ length: 300 }, (_, i) => 300 - i);
-        const result = sortedHashArray(input, ctx);
-
-        expect(result).toHaveLength(input.length);
-        expectSortedByHash(result);
-        for (const entry of result) {
-            expect(entry.value).toBe(input[entry.index]);
-        }
-    });
-
-    test.each([1, 2, 31, 32, 33, 1000, 2 ** 21 + 1])("sorts %i elements by any custom hash", (length) => {
-        const input = Array.from({ length }, (_, i) => i);
-        const custom = (val: Json) => [-1, 0, 2 ** 32 - 2, 1.5, NaN][(val as number) % 5];
-        const result = sortedHashArray(input, { hash: custom, cache: new WeakMap() });
-
-        const isOrdered = result.every(({ hash, index }, i) => {
-            const previous = result[i - 1];
-            return i === 0 || previous.hash < hash || (previous.hash === hash && previous.index < index);
-        });
-        expect(isOrdered).toBe(true);
-        expect(result.every(({ value, index, hash }) => value === index && hash === custom(value) >>> 0)).toBe(true);
-        expect(new Set(result.map(({ index }) => index)).size).toBe(length);
-    });
-
-    test("is stable: equal-hash (duplicate value) elements keep their original relative order", () => {
-        const ctx: HashContext = { hash, cache: new WeakMap() };
-        const input: string[] = Array.from({ length: 20 }, () => "dup");
-        const result = sortedHashArray(input, ctx);
-
-        expect(result.map((r) => r.index)).toEqual(input.map((_, i) => i));
-    });
-
-    test("is stable at large scale too (native-sort path with duplicates)", () => {
-        const ctx: HashContext = { hash, cache: new WeakMap() };
-        const input: string[] = Array.from({ length: 300 }, () => "dup");
-        const result = sortedHashArray(input, ctx);
-
-        expect(result.map((r) => r.index)).toEqual(input.map((_, i) => i));
-    });
-
-    test("reuses cached hashes across two separate sortedHashArray calls sharing the same ctx", () => {
-        const ctx: HashContext = { hash, cache: new WeakMap() };
-        const shared = { a: 1 };
-        const oldArr = [shared, { b: 2 }];
-        const newArr = [shared, { c: 3 }];
-
-        sortedHashArray(oldArr, ctx);
-        expect(ctx.cache.has(shared)).toBe(true);
-        const cachedValue = ctx.cache.get(shared);
-
-        const result = sortedHashArray(newArr, ctx);
-        const entry = result.find((r) => r.value === shared);
-        expect(entry?.hash).toBe(cachedValue);
     });
 });

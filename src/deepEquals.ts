@@ -81,48 +81,18 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>, found: D
 }
 
 function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {
-    const stack: [MaybeReadonly<Json>, MaybeReadonly<Json>][] = [[a, b]];
-
+    const stack = [[a, b]];
     for (let pair = stack.pop(); pair !== undefined; pair = stack.pop()) {
         const [x, y] = pair;
         if (x === y) continue;
+        if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
 
-        const xType = typeof x;
-        if (xType !== typeof y) return false;
-
-        switch (xType) {
-            case "object": {
-                if (x === null || y === null) return false;
-
-                if (Array.isArray(x)) {
-                    if (!Array.isArray(y) || x.length !== y.length) return false;
-
-                    for (let i = 0, l = x.length; i < l; i++) {
-                        stack.push([x[i], y[i]]);
-                    }
-
-                    break;
-                }
-
-                if (Array.isArray(y)) return false;
-
-                const yKeys = Object.keys(y as object);
-                const yLength = yKeys.length;
-                if (Object.keys(x as object).length !== yLength) {
-                    return false;
-                }
-
-                for (let i = 0, k = yKeys[i]; i < yLength; i++, k = yKeys[i]) {
-                    if (!hasOwn(x as object, k)) return false;
-                    stack.push([x[k as never], (y as object)[k as keyof typeof y]]);
-                }
-
-                break;
-            }
-            default:
-                return false;
+        const keys = Object.keys(y);
+        if (Array.isArray(x) !== Array.isArray(y) || Object.keys(x).length !== keys.length) return false;
+        for (const key of keys) {
+            if (!hasOwn(x, key)) return false;
+            stack.push([x[key as never], y[key as never]]);
         }
     }
-
     return true;
 }
