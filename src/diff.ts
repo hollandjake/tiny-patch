@@ -66,9 +66,10 @@ export function diff(
         indexed: 0,
         removed: undefined,
         editedCopies: undefined,
+        patchIndex: undefined,
     };
     const pendingPatch: PendingOp[] = [];
-    generateDiff(oldJson, newJson, unchanged, { ops: pendingPatch, start: 0, index: undefined }, "", hashCtx);
+    generateDiff(oldJson, newJson, unchanged, { ops: pendingPatch, start: 0 }, "", hashCtx);
 
     let kept = 0;
     for (let i = 0, l = pendingPatch.length; i < l; i++) {
@@ -221,7 +222,7 @@ function generateDiff(
             generateArrayDiff(oldJson, newJson, unchanged, patches, path, hashCtx);
         } catch (e) {
             if (!(e instanceof RangeError)) throw e;
-            patches.ops.length = length;
+            patches.ops.fill(MOVED, length);
             generateDeepFallback(oldJson, newJson, patches, path);
         }
         return;
@@ -323,7 +324,7 @@ function generateObjectDiff(
             }
         }
 
-        const oldPath = unchanged.removed?.has(newVal) ? takeRemoved(newVal, patches) : undefined;
+        const oldPath = unchanged.removed?.has(newVal) ? takeRemoved(newVal, unchanged, patches) : undefined;
         if (oldPath !== undefined) {
             patches.ops.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
         } else {
@@ -335,36 +336,120 @@ function generateObjectDiff(
 const MOVED: PendingOp = { op: "remove", path: "" };
 const PATCH_SCAN_LENGTH = 32;
 
-function takeRemoved(value: MaybeReadonly<Json | undefined>, patches: PatchScope): string | undefined {
-    const { ops, start } = patches;
-    const index = ops.length - start > PATCH_SCAN_LENGTH ? indexPatch(patches) : undefined;
-    const position = index === undefined ? findValueInPatch(value, patches) : findIndexedValue(value, ops, index);
+function takeRemoved(
+    value: MaybeReadonly<Json | undefined>,
+    unchanged: Unchanged,
+    { ops, start }: PatchScope,
+): string | undefined {
+    const index = ops.length - start > PATCH_SCAN_LENGTH ? indexPatch(unchanged, ops) : undefined;
+    const position =
+        index === undefined ? findValueInPatch(value, ops, start) : findIndexedValue(value, ops, start, index);
     const op = ops[position];
-    if (op?.op !== "remove" || !canDelayRemove(position, op.path, ops, index)) return undefined;
-    if (index === undefined) ops.splice(position, 1);
-    else ops[position] = MOVED;
+    if (op?.op !== "remove") return undefined;
+    if (index === undefined) {
+        if (hasAffecting(op.path, ops, position + 1)) return undefined;
+        ops.splice(position, 1);
+    } else {
+        if (hasIndexedAffecting(position, index)) return undefined;
+        ops[position] = MOVED;
+    }
     return op.path;
 }
 
-function indexPatch(patches: PatchScope): PatchIndex {
-    patches.index ??= { indexed: patches.start, byValue: new Map(), unaffected: new Map() };
-    const { ops, index } = patches;
+function indexPatch(unchanged: Unchanged, ops: PendingOp[]): PatchIndex {
+    unchanged.patchIndex ??= { byValue: new Map(), parents: [], path: "", node: createPathNode(0, undefined) };
+    const index = unchanged.patchIndex;
+    const { byValue, parents } = index;
 
-    for (; index.indexed < ops.length; index.indexed++) {
-        const op = ops[index.indexed];
+    for (let position = parents.length; position < ops.length; position++) {
+        const op = ops[position];
+        parents.push(op === MOVED ? undefined : indexPath(op.path, position, op.op === "remove", index));
+        if ("from" in op) indexPath(op.from, position, false, index);
         if (!("value" in op) || Number.isNaN(op.value)) continue;
-        const same = index.byValue.get(op.value);
-        if (same === undefined) index.byValue.set(op.value, { positions: [index.indexed], next: 0 });
-        else same.positions.push(index.indexed);
+        const same = byValue.get(op.value);
+        if (same === undefined) byValue.set(op.value, { positions: [position], first: 0, next: undefined });
+        else same.positions.push(position);
     }
     return index;
 }
 
-function findIndexedValue(value: MaybeReadonly<Json | undefined>, patches: PendingOp[], index: PatchIndex): number {
+function findIndexedValue(
+    value: MaybeReadonly<Json | undefined>,
+    ops: PendingOp[],
+    start: number,
+    index: PatchIndex,
+): number {
     const same = index.byValue.get(value);
     if (same === undefined) return -1;
-    while (patches[same.positions[same.next]] === MOVED) same.next++;
-    return same.positions[same.next] ?? -1;
+    const { positions } = same;
+    while (ops[positions[same.first]] === MOVED) same.first++;
+    let i = same.first;
+    if (i === positions.length) return -1;
+    if (positions[i] >= start) return positions[i];
+    for (let high = positions.length; i < high;) {
+        const middle = (i + high) >> 1;
+        if (positions[middle] < start) i = middle + 1;
+        else high = middle;
+    }
+    while (ops[positions[i]] === MOVED) {
+        same.next ??= positions.map((_, k) => k + 1);
+        while (same.next.length < positions.length) same.next.push(same.next.length + 1);
+        const following = same.next[i];
+        if (ops[positions[following]] === MOVED) same.next[i] = same.next[following];
+        i = following;
+    }
+    return positions[i] ?? -1;
+}
+
+function createPathNode(length: number, parent: PathNode | undefined): PathNode {
+    return { length, parent, last: -1, lastIndexed: -1, children: undefined };
+}
+
+const SLASH = 47;
+
+function indexPath(path: string, position: number, isRemove: boolean, index: PatchIndex): PathNode | undefined {
+    const end = Math.max(path.lastIndexOf("/"), 0);
+    let node = findNearestNode(path, end, index);
+    while (node.length < end) {
+        const to = path.indexOf("/", node.length + 1);
+        const segment = path.slice(node.length + 1, to);
+        let child = node.children?.get(segment);
+        if (child === undefined) {
+            if (!isRemove) break;
+            child = createPathNode(to, node);
+            node.children ??= new Map();
+            node.children.set(segment, child);
+        }
+        node = child;
+    }
+    index.path = path;
+    index.node = node;
+    if (node.length < end) return undefined;
+
+    if (isDigit(path.charCodeAt(end + 1))) node.lastIndexed = position;
+    const changed = node.children?.get(path.slice(end + 1));
+    if (changed !== undefined) changed.last = position;
+    return node;
+}
+
+function findNearestNode(path: string, end: number, index: PatchIndex): PathNode {
+    let node = index.node;
+    let shared = 0;
+    while (shared < end && path.charCodeAt(shared) === index.path.charCodeAt(shared)) shared++;
+    if (node.length === end && shared === end) return node;
+    while (node.parent !== undefined && (node.length > shared || path.charCodeAt(node.length) !== SLASH)) {
+        node = node.parent;
+    }
+    return node;
+}
+
+function hasIndexedAffecting(position: number, { parents }: PatchIndex): boolean {
+    const parent = parents[position];
+    if (parent === undefined || parent.last > position) return true;
+    for (let node = parent.parent; node !== undefined; node = node.parent) {
+        if (node.last > position || node.lastIndexed > position) return true;
+    }
+    return false;
 }
 
 function canCopy(
@@ -380,7 +465,7 @@ function canCopy(
     return true;
 }
 
-function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, { ops, start }: PatchScope): number {
+function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, ops: PendingOp[], start: number): number {
     for (let i = start, l = ops.length; i < l; i++) {
         const p = ops[i];
         if ("value" in p && p.value === newValue) return i;
@@ -388,26 +473,11 @@ function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, { ops, star
     return -1;
 }
 
-function findAffecting(path: string, patches: PendingOp[], start: number): number {
-    for (let i = start, l = patches.length; i < l; i++) {
-        if (affectsRemove(patches[i], path)) return i;
+function hasAffecting(path: string, ops: PendingOp[], start: number): boolean {
+    for (let i = start, l = ops.length; i < l; i++) {
+        if (affectsRemove(ops[i], path)) return true;
     }
-    return patches.length;
-}
-
-function canDelayRemove(position: number, path: string, patches: PendingOp[], index: PatchIndex | undefined): boolean {
-    if (index === undefined) return findAffecting(path, patches, position + 1) === patches.length;
-
-    const parent = path.slice(0, path.lastIndexOf("/"));
-    let range = index.unaffected.get(parent);
-    if (range === undefined || position >= range.end) {
-        range = { start: position + 1, end: position + 1 };
-        index.unaffected.set(parent, range);
-    }
-    range.end = findAffecting(path, patches, range.end);
-    if (range.end < patches.length) return false;
-    while (range.start > position + 1 && !affectsRemove(patches[range.start - 1], path)) range.start--;
-    return range.start <= position + 1;
+    return false;
 }
 
 function affectsRemove(op: PendingOp, removedPath: string): boolean {
@@ -417,16 +487,17 @@ function affectsRemove(op: PendingOp, removedPath: string): boolean {
 const DIGIT_0 = 48;
 const DIGIT_9 = 57;
 
+function isDigit(charCode: number): boolean {
+    return charCode >= DIGIT_0 && charCode <= DIGIT_9;
+}
+
 function affectsPath(path: string, removedPath: string): boolean {
     if (removedPath.startsWith(`${path}/`)) return true;
 
     const parentEnd = path.lastIndexOf("/") + 1;
     const first = path.charCodeAt(parentEnd);
     return (
-        first >= DIGIT_0 &&
-        first <= DIGIT_9 &&
-        removedPath.startsWith(path.slice(0, parentEnd)) &&
-        removedPath.indexOf("/", parentEnd) !== -1
+        isDigit(first) && removedPath.startsWith(path.slice(0, parentEnd)) && removedPath.indexOf("/", parentEnd) !== -1
     );
 }
 
@@ -495,7 +566,7 @@ function diffElement(
         return;
     }
     const { ops } = patches;
-    generateDiff(from, to, unchanged, { ops, start: ops.length, index: undefined }, path, hashCtx);
+    generateDiff(from, to, unchanged, { ops, start: ops.length }, path, hashCtx);
 }
 
 type Change = { op: "add" | "remove" | "replace"; source: number; index: number };
@@ -920,12 +991,22 @@ type Unchanged = UnchangedList & {
     indexed: number;
     removed: Set<unknown> | undefined;
     editedCopies: Set<unknown> | undefined;
+    patchIndex: PatchIndex | undefined;
 };
 
-type PatchScope = { ops: PendingOp[]; start: number; index: PatchIndex | undefined };
+type PatchScope = { ops: PendingOp[]; start: number };
+
+type PathNode = {
+    length: number;
+    parent: PathNode | undefined;
+    last: number;
+    lastIndexed: number;
+    children: Map<string, PathNode> | undefined;
+};
 
 type PatchIndex = {
-    indexed: number;
-    byValue: Map<unknown, { positions: number[]; next: number }>;
-    unaffected: Map<string, { start: number; end: number }>;
+    byValue: Map<unknown, { positions: number[]; first: number; next: number[] | undefined }>;
+    parents: (PathNode | undefined)[];
+    path: string;
+    node: PathNode;
 };

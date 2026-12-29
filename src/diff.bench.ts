@@ -100,7 +100,24 @@ const nestedArrays = (depth: number, before: Json[], bottom: Json, after: Json[]
 };
 const numbers = Array.from({ length: 1000 }, (_, i) => i);
 
+const nestedRenames = (depth: number, wrap: (value: Json) => Json): Json => {
+    let value: Json = null;
+    for (let i = 0; i < depth; i++) value = wrap(value);
+    return value;
+};
+
 const nestedScenarios = {
+    "rename at each of 400 levels": {
+        oldVal: nestedRenames(400, (child) => ({ child, old: 1 })),
+        newVal: nestedRenames(400, (child) => ({ child, new: 1 })),
+    },
+    "move from 1000 objects into one": {
+        oldVal: { all: {}, ...Object.fromEntries(rows.map(({ id, name }) => [`user${id}`, { name }])) },
+        newVal: {
+            all: Object.fromEntries(rows.map(({ id, name }) => [`name${id}`, name])),
+            ...Object.fromEntries(rows.map(({ id }) => [`user${id}`, {}])),
+        },
+    },
     "reply chain, 30 levels": { oldVal: replyChain(30, "old"), newVal: replyChain(30, "new") },
     "reply chain, 200 levels": { oldVal: replyChain(200, "old"), newVal: replyChain(200, "new") },
     "nested arrays, 200 levels shifted": {
