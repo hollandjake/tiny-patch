@@ -113,6 +113,22 @@ describe("hash", () => {
         expect(hash(a)).not.toBe(hash(b));
     });
 
+    test("gives an array the same hash when the stack overflows after its first element", () => {
+        let hasThrown = false;
+        const array = [1, 2, 3];
+        Object.defineProperty(array, 1, {
+            enumerable: true,
+            get() {
+                if (hasThrown) return 2;
+                hasThrown = true;
+                throw new RangeError("simulated stack overflow");
+            },
+        });
+
+        expect(hash({ a: array })).toBe(hash({ a: [1, 2, 3] }));
+        expect(hasThrown).toBe(true);
+    });
+
     test("does not stack overflow on a deeply nested array, exercising the iterative fallback's array-frame path", () => {
         const depth = 100_000;
         const makeDeep = (leaf: Json) => {
