@@ -318,6 +318,52 @@ describe("diff - array index bookkeeping (transformIndex)", () => {
     });
 });
 
+describe("diff - array position tracking", () => {
+    test("every reordering, with or without removals, applies back to the new array", () => {
+        const oldJson = [0, 1, 2, 3, 4, 5];
+        const visit = (picked: number[]) => {
+            expect(apply(oldJson, diff(oldJson, picked))).toEqual(picked);
+            for (const value of oldJson) if (!picked.includes(value)) visit([...picked, value]);
+        };
+        visit([]);
+    });
+
+    test("elements handled in order first, then out of order", () => {
+        const oldJson = Array.from({ length: 300 }, (_, i) => i);
+        const newJson = [...oldJson.slice(0, 100), -1, ...oldJson.slice(150).reverse(), ...oldJson.slice(100, 140)];
+        expect(apply(oldJson, diff(oldJson, newJson))).toEqual(newJson);
+    });
+});
+
+describe("diff - array positions around the replay limit", () => {
+    test.each([31, 32, 33, 34, 35, 100])("moves and removes the right elements of %i reversed ones", (count) => {
+        const oldJson = Array.from({ length: count }, (_, i) => i);
+        const newJson = oldJson.filter((value) => value % 5 !== 0).reverse();
+        const moved = [...newJson.slice(3), -1, ...newJson.slice(0, 3)];
+
+        expect(apply(oldJson, diff(oldJson, newJson))).toEqual(newJson);
+        expect(apply(oldJson, diff(oldJson, moved))).toEqual(moved);
+        expect(diff(oldJson, oldJson.toReversed())).toEqual(
+            oldJson.slice(1).map((_, i) => ({ op: "move" as const, from: `/${count - 1}`, path: `/${i}` })),
+        );
+    });
+});
+
+describe("diff - array copy lookups around the scan limit", () => {
+    test.each([30, 31, 32, 33, 34, 100])("copies the first placed match after %i other additions", (count) => {
+        const added = Array.from({ length: count }, (_, i) => i);
+        const oldJson = ["kept"];
+        const newJson = ["kept", ...added, "kept", "kept", 0];
+
+        expect(diff(oldJson, newJson)).toEqual([
+            ...added.map((value, i) => ({ op: "add" as const, path: `/${i + 1}`, value })),
+            { op: "copy", from: "/0", path: `/${count + 1}` },
+            { op: "copy", from: `/${count + 1}`, path: `/${count + 2}` },
+            { op: "copy", from: "/1", path: `/${count + 3}` },
+        ]);
+    });
+});
+
 describe("diff - array move with a real hash collision", () => {
     const collisionA = { a: 800, b: 569 };
     const collisionB = { a: 924, b: 645 };

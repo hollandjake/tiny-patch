@@ -61,13 +61,22 @@ const largeMapScenarios = {
     "edit in large map (parsed)": { oldVal: records, newVal: structuredClone(edited) },
 } satisfies Record<string, { oldVal: Json; newVal: Json }>;
 
+const rows = Array.from({ length: 1000 }, (_, id) => ({ id, name: `user ${id}` }));
+
+const largeArrayScenarios = {
+    "large array, reversed": { oldVal: rows, newVal: [...rows].reverse() },
+    "large array, doubled": { oldVal: rows, newVal: [...rows, ...rows.map((row) => ({ ...row, name: "new" }))] },
+} satisfies Record<string, { oldVal: Json; newVal: Json }>;
+
 const bench = withCodSpeed(new Bench({ name: "diff" }));
 
-Object.entries({ ...scenarios, ...largeMapScenarios }).forEach(([action, { oldVal, newVal }]) => {
-    bench.add(action, () => {
-        diff(oldVal, newVal);
-    });
-});
+Object.entries({ ...scenarios, ...largeMapScenarios, ...largeArrayScenarios }).forEach(
+    ([action, { oldVal, newVal }]) => {
+        bench.add(action, () => {
+            diff(oldVal, newVal);
+        });
+    },
+);
 
 await bench.run();
 console.table(bench.table());
