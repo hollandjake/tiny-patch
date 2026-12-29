@@ -81,5 +81,13 @@ bench.add("replace root, 1000 rows", () => {
     apply(rows, [{ op: "replace", path: "", value: {} }]);
 });
 
+for (const count of [5, 100]) {
+    const target = Object.fromEntries(Array.from({ length: count }, (_, i) => [`key${i}`, i]));
+    const patch = Object.keys(target).map((key): Maxi.Op => ({ op: "move", from: `/${key}`, path: `/new_${key}` }));
+    bench.add(`rename ${count} keys, preserving order`, () => {
+        apply(target, patch, { preserveKeyOrder: true });
+    });
+}
+
 await bench.run();
 console.table(bench.table());

@@ -1,8 +1,8 @@
 import { deepClone } from "./deepClone";
 import { deepEquals } from "./deepEquals";
 import { InvalidOperationError, MissingError, TestError } from "./error";
-import { maximize, type Patch } from "./patch";
-import { decodePointer, evaluatePointer } from "./pointer";
+import { type Maxi, maximize, type Patch } from "./patch";
+import { decodePointer, decodeSegment, evaluatePointer } from "./pointer";
 import type { Json, JsonArray, JsonObject, MaybeReadonly } from "./types";
 import { hasOwn, setOwn } from "./utils";
 
@@ -20,6 +20,7 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
     const numPatches = maxiPatch.length;
 
     const preserveKeyOrder = options?.preserveKeyOrder ?? false;
+    const renames = preserveKeyOrder && numPatches > 1 ? new Map<string, string>() : undefined;
 
     let result = target as Json | undefined;
     let i = 0;
@@ -46,7 +47,11 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
                 result = replace(result, op.path, op.value);
                 break;
             case "move":
-                result = move(result, op.from, op.path, preserveKeyOrder);
+                result = move(result, op.from, op.path, preserveKeyOrder, renames, maxiPatch, i);
+                if (renames !== undefined && renames.size > 0) {
+                    i += renames.size;
+                    renames.clear();
+                }
                 break;
             case "copy":
                 result = copy(result, op.from, op.path);
@@ -120,7 +125,49 @@ function replace(target: Json | undefined, path: string, value: Json): Json | un
     return target;
 }
 
-function move(target: Json | undefined, from: string, to: string, preserveKeyOrder: boolean): Json | undefined {
+function collectRenames(
+    renames: Map<string, string>,
+    parent: JsonObject,
+    fromKey: string,
+    toKey: string,
+    to: string,
+    patch: Maxi.Patch,
+    index: number,
+): void {
+    const prefix = to.slice(0, to.lastIndexOf("/") + 1);
+
+    let added: Set<string> | undefined;
+    for (let i = index + 1, l = patch.length; i < l; i++) {
+        const op = patch[i];
+        if (op.op !== "move") return;
+        const nextFrom = siblingKey(op.from, prefix);
+        const nextTo = siblingKey(op.path, prefix);
+        if (nextFrom === undefined || nextTo === undefined) return;
+        if (nextFrom >= "0" && nextFrom < ":") return;
+        if (!hasOwn(parent, nextFrom) || parent[nextFrom] === undefined) return;
+        if (nextFrom === fromKey || renames.has(nextFrom)) return;
+        added ??= new Set([toKey]);
+        if (hasOwn(parent, nextTo) || added.has(nextTo)) return;
+        renames.set(nextFrom, nextTo);
+        added.add(nextTo);
+    }
+}
+
+function siblingKey(pointer: string, prefix: string): string | undefined {
+    if (pointer.lastIndexOf("/") !== prefix.length - 1 || !pointer.startsWith(prefix)) return undefined;
+    const key = decodeSegment(pointer.slice(prefix.length));
+    return key === "__proto__" ? undefined : key;
+}
+
+function move(
+    target: Json | undefined,
+    from: string,
+    to: string,
+    preserveKeyOrder: boolean,
+    renames: Map<string, string> | undefined,
+    patch: Maxi.Patch,
+    index: number,
+): Json | undefined {
     const fromTokens = decodePointer(from);
     const toTokens = decodePointer(to);
 
@@ -138,8 +185,13 @@ function move(target: Json | undefined, from: string, to: string, preserveKeyOrd
         ) {
             if (fromKey === toKey) return target;
 
+            if (renames !== undefined) collectRenames(renames, fromParent, fromKey, toKey, to, patch, index);
+
+            const others = renames?.size ? renames : undefined;
             const renamed: JsonObject = {};
-            for (const key in fromParent) setOwn(renamed, key === fromKey ? toKey : key, fromParent[key]);
+            for (const key in fromParent) {
+                setOwn(renamed, key === fromKey ? toKey : (others?.get(key) ?? key), fromParent[key]);
+            }
 
             const [grandParent, grandKey] = evaluatePointer(fromTokens.slice(0, -1), target);
             if (grandKey === undefined) return renamed;
