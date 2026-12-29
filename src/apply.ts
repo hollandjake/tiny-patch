@@ -4,7 +4,7 @@ import { InvalidOperationError, TestError } from "./error";
 import { maximize, type Patch } from "./patch";
 import { decodePointer, evaluatePointer } from "./pointer";
 import type { Json, JsonObject, MaybeReadonly } from "./types";
-import { hasOwn } from "./utils";
+import { hasOwn, setOwn } from "./utils";
 
 export interface ApplyOptions {
     /**
@@ -171,7 +171,7 @@ function move(target: Json | undefined, from: string, to: string, preserveKeyOrd
             if (fromKey === toKey) return target;
 
             const renamed: JsonObject = {};
-            for (const key in fromParent) renamed[key === fromKey ? toKey : key] = fromParent[key];
+            for (const key in fromParent) setOwn(renamed, key === fromKey ? toKey : key, fromParent[key] as Json);
 
             // fromParent is the document root itself, so the rebuilt object simply becomes the new root
             if (fromTokens.length === 1) return renamed;

@@ -1,4 +1,5 @@
 import type { DeepMutable, DeepReadonly, Json, JsonArray, JsonObject } from "./types";
+import { setOwn } from "./utils";
 
 /**
  * Creates a deep clone of the given JSON-compatible value.
@@ -43,7 +44,7 @@ function cloneRecursive<T extends Json>(val: T): T {
         const out: JsonObject = {};
         for (const key in val) {
             const value = val[key];
-            out[key] = value !== null && typeof value === "object" ? cloneRecursive(value) : value;
+            setOwn(out, key, value !== null && typeof value === "object" ? cloneRecursive(value) : value);
         }
         return out as T;
     } catch (e) {
@@ -122,9 +123,9 @@ function cloneIterative<T extends Json>(val: T): T {
 
             const value = current[0][key];
             if (value !== null && typeof value === "object") {
-                current[1][key] = pushFrame(stack, value);
+                setOwn(current[1], key, pushFrame(stack, value));
             } else {
-                current[1][key] = value;
+                setOwn(current[1], key, value);
             }
         }
     }

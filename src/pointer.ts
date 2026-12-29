@@ -95,6 +95,8 @@ export function evaluatePointer(
         } else {
             // `key` is always a plain string here - every token comes from decodePointer(),
             // which only ever produces string[] - so no further coercion is needed.
+            // `__proto__` resolves to the shared prototype, so following it would allow prototype pollution.
+            if (key === "__proto__") throw new PointerError(`Forbidden key '__proto__' in pointer '${tokens}'`);
             if (existCheck && !hasOwn(parent, key)) throw new MissingError(tokens);
             value = parent[key as never];
         }
