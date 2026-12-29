@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.2.2](https://github.com/hollandjake/tiny-patch/compare/v1.2.1...v1.2.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* create correct patches for containers inside arrays ([0ff70af](https://github.com/hollandjake/tiny-patch/commit/0ff70af4c360bb8e8ca09b54ebadaf0573bb180f))
+* create correct patches when array elements share a hash ([5a2a181](https://github.com/hollandjake/tiny-patch/commit/5a2a1818cabd403f180a745e9c088e41962cd4c7)), refs [#26](https://github.com/hollandjake/tiny-patch/issues/26)
+* diff between arrays and objects ([4d245ae](https://github.com/hollandjake/tiny-patch/commit/4d245ae4d6ebdd26c29c9bb9d0093a946f3154d6)), refs [#16](https://github.com/hollandjake/tiny-patch/issues/16)
+* do not treat an object as equal to an array with the same keys ([16fd578](https://github.com/hollandjake/tiny-patch/commit/16fd57868638d8048be612b5a5426f00ab8d92b8))
+* hash deep arrays the same when the stack overflows ([d8118d8](https://github.com/hollandjake/tiny-patch/commit/d8118d858e3865838bf41a3ee8e973d93af738b3)), refs [#33](https://github.com/hollandjake/tiny-patch/issues/33)
+* keep the type of a readonly value in deepClone ([24aeb53](https://github.com/hollandjake/tiny-patch/commit/24aeb53adb1051adc2bb89c2463c33dbfcb759a2)), refs [#23](https://github.com/hollandjake/tiny-patch/issues/23)
+* reject invalid pointers, array indices and missing replace targets ([f57cf6f](https://github.com/hollandjake/tiny-patch/commit/f57cf6f2eb805c9eea838427c711884fe90bed18)), refs [#10](https://github.com/hollandjake/tiny-patch/issues/10)
+* treat - as an ordinary key of an object ([768502d](https://github.com/hollandjake/tiny-patch/commit/768502d9bb187251dd7a22770614d292ffff38f2)), refs [#32](https://github.com/hollandjake/tiny-patch/issues/32)
+* treat an empty string as a key in pointers ([03cfb23](https://github.com/hollandjake/tiny-patch/commit/03cfb239cb7b2e9ea7d6d03a7e3cfc2ec7cb86ce)), refs [#19](https://github.com/hollandjake/tiny-patch/issues/19)
+
+
+### Performance Improvements
+
+* check pointers and array indices without a regex ([ba56c00](https://github.com/hollandjake/tiny-patch/commit/ba56c000c854a930560ff1a3e4aaf377b7b5bfd3))
+* do not create helper functions for every array diff ([49e9ecd](https://github.com/hollandjake/tiny-patch/commit/49e9ecdddc6ac1e9140e704536930a105a246a76))
+* look up added keys in diff without scanning ([33a5419](https://github.com/hollandjake/tiny-patch/commit/33a541956f11e0ebd36897c903109762bd74dea2))
+* make reordering and extending large arrays near-linear ([be94021](https://github.com/hollandjake/tiny-patch/commit/be94021fb74d55d72d7da2c33589f9c0ecf19f22))
+* rebuild an object once per run of renames ([c13f344](https://github.com/hollandjake/tiny-patch/commit/c13f344e6338354df036c9f8a2e39f12f93083dd))
+* return remove operations as plain objects ([e7d88aa](https://github.com/hollandjake/tiny-patch/commit/e7d88aa08b16fcb1071732be9f45e9bdc22c79f7))
+* run leading tests before copying the target in apply ([2713d5f](https://github.com/hollandjake/tiny-patch/commit/2713d5f8503e5beddefc5afb605564957e876ff6))
+* skip unchanged parts of the documents in diff ([53ad67c](https://github.com/hollandjake/tiny-patch/commit/53ad67c38613e89bc15eeaff22c1bee57fef4eec))
+
 ## [1.2.1](https://github.com/hollandjake/tiny-patch/compare/v1.2.0...v1.2.1) (2026-12-29)
 
 
