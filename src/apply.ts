@@ -20,6 +20,15 @@ interface Run {
     keys: string[];
     values: Json[];
     last: number;
+    keysCopied: number;
+    rebuilds: Map<JsonObject, number>;
+    positions: Map<JsonObject, KeyPositions>;
+}
+
+interface KeyPositions {
+    byKey: Map<string, number>;
+    first: number;
+    last: number;
 }
 
 const UNORDERED_RUN_MIN_PATCH = 32;
@@ -31,7 +40,15 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
     const preserveKeyOrder = options?.preserveKeyOrder ?? false;
     const run: Run | undefined =
         numPatches > (preserveKeyOrder ? 1 : UNORDERED_RUN_MIN_PATCH)
-            ? { renames: preserveKeyOrder ? new Map() : undefined, keys: [], values: [], last: 0 }
+            ? {
+                  renames: preserveKeyOrder ? new Map() : undefined,
+                  keys: [],
+                  values: [],
+                  last: 0,
+                  keysCopied: 0,
+                  rebuilds: new Map(),
+                  positions: new Map(),
+              }
             : undefined;
 
     let result = target as Json | undefined;
@@ -65,16 +82,17 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
                 if (run !== undefined && run.last > i) i = run.last;
                 break;
             case "copy":
-                result = copy(result, op.from, op.path);
+                result = copy(result, op.from, op.path, run);
                 break;
             case "test":
-                result = test(result, op.path, op.value);
+                result = test(result, op.path, op.value, run);
                 break;
             default:
                 throw new InvalidOperationError(op);
         }
     }
 
+    if (run !== undefined) for (const object of run.positions.keys()) sortKeys(object, run);
     return result;
 }
 
@@ -91,18 +109,20 @@ function add(
     if (key === undefined) return deepClone(value);
 
     if (run === undefined || !applyArrayRun(run, parent, path, patch, index)) {
-        addAt(tokens, parent, key, deepClone(value));
+        addAt(tokens, parent, key, deepClone(value), run);
     }
     return target;
 }
 
-function addAt(tokens: string[], parent: JsonObject | JsonArray, key: string, value: Json): void {
+function addAt(tokens: string[], parent: JsonObject | JsonArray, key: string, value: Json, run: Run | undefined): void {
     if (Array.isArray(parent)) {
         const index = Number(key);
         if (index > parent.length) throw new MissingError(tokens);
         parent.splice(index, 0, value);
     } else {
         parent[key] = value;
+        const positions = run?.positions.get(parent);
+        if (positions !== undefined && !positions.byKey.has(key)) positions.byKey.set(key, ++positions.last);
     }
 }
 
@@ -120,7 +140,7 @@ function remove(
     const [parent, key] = evaluatePointer(tokens, target, true);
     if (key === undefined) return undefined;
 
-    if (run === undefined || !applyArrayRun(run, parent, path, patch, index)) removeAt(parent, key);
+    if (run === undefined || !applyArrayRun(run, parent, path, patch, index)) removeAt(parent, key, run);
     return target;
 }
 
@@ -175,9 +195,13 @@ function runPosition(op: Maxi.Op | undefined, prefix: string, end: number): numb
     return String(position) === key && Number.isInteger(position) && position >= end ? position : -1;
 }
 
-function removeAt(parent: JsonObject | JsonArray, key: string): void {
-    if (Array.isArray(parent)) parent.splice(Number(key), 1);
-    else delete parent[key];
+function removeAt(parent: JsonObject | JsonArray, key: string, run: Run | undefined): void {
+    if (Array.isArray(parent)) {
+        parent.splice(Number(key), 1);
+    } else {
+        delete parent[key];
+        run?.positions.get(parent)?.byKey.delete(key);
+    }
 }
 
 function replaceAt(parent: JsonObject | JsonArray, key: string, value: Json): void {
@@ -253,6 +277,58 @@ function finishRun({ renames, keys, values }: Run, parent: JsonObject): void {
     renames?.clear();
 }
 
+const MAX_REBUILDS = 8;
+const MIN_KEYS_COPIED = 2 ** 16;
+
+function isIndexKey(key: string): boolean {
+    return String(Number(key) >>> 0) === key && key !== "4294967295";
+}
+
+function getPositions(object: JsonObject, run: Run): KeyPositions | undefined {
+    if (run.rebuilds.size === 0) return undefined;
+    let positions = run.positions.get(object);
+    if (positions === undefined && (run.rebuilds.get(object) ?? 0) >= MAX_REBUILDS) {
+        const byKey = new Map<string, number>();
+        for (const key of Object.keys(object)) byKey.set(key, byKey.size);
+        positions = { byKey, first: 0, last: byKey.size };
+        run.positions.set(object, positions);
+    }
+    return positions;
+}
+
+function renameInPlace(object: JsonObject, from: string, to: string, positions: KeyPositions): void {
+    const { byKey } = positions;
+    const position = isIndexKey(from) ? --positions.first : (byKey.get(from) as number);
+    byKey.delete(from);
+    byKey.set(to, position);
+    const value = object[from];
+    delete object[from];
+    object[to] = value;
+}
+
+function sortKeys(object: JsonObject, run: Run): void {
+    const byKey = run.positions.get(object)?.byKey;
+    if (byKey === undefined) return;
+    run.positions.delete(object);
+
+    const keys = Object.keys(object).filter((key) => !isIndexKey(key));
+    keys.sort((a, b) => (byKey.get(a) as number) - (byKey.get(b) as number));
+    const values = keys.map((key) => object[key]);
+    for (const key of keys) delete object[key];
+    for (let i = 0, l = keys.length; i < l; i++) setOwn(object, keys[i], values[i]);
+}
+
+function sortKeysWithin(value: Json | undefined, run: Run | undefined): void {
+    if (run === undefined || run.positions.size === 0) return;
+    const stack = [value];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        if (typeof current !== "object" || current === null) continue;
+        if (!Array.isArray(current)) sortKeys(current, run);
+        for (const child of Array.isArray(current) ? current : Object.values(current)) stack.push(child);
+    }
+}
+
 function siblingKey(pointer: string, prefix: string): string | undefined {
     if (pointer.lastIndexOf("/") !== prefix.length - 1 || !pointer.startsWith(prefix)) return undefined;
     const key = decodeSegment(pointer.slice(prefix.length));
@@ -285,14 +361,29 @@ function move(
         ) {
             if (fromKey === toKey) return target;
 
+            const positions = run === undefined ? undefined : getPositions(fromParent, run);
+            if (positions !== undefined) {
+                renameInPlace(fromParent, fromKey, toKey, positions);
+                return target;
+            }
+
             if (run !== undefined) collectRun(run, fromParent, fromKey, toKey, to, patch, index);
 
             const others = run?.renames?.size ? run.renames : undefined;
             const renamed: JsonObject = {};
+            let keysCopied = 0;
             for (const key in fromParent) {
+                keysCopied++;
                 setOwn(renamed, key === fromKey ? toKey : (others?.get(key) ?? key), fromParent[key]);
             }
-            if (run !== undefined) finishRun(run, renamed);
+            if (run !== undefined) {
+                finishRun(run, renamed);
+                run.keysCopied += keysCopied;
+                if (run.keysCopied > MIN_KEYS_COPIED) {
+                    run.rebuilds.set(renamed, (run.rebuilds.get(fromParent) ?? 0) + 1);
+                    run.rebuilds.delete(fromParent);
+                }
+            }
 
             const [grandParent, grandKey] = evaluatePointer(fromTokens.slice(0, -1), target);
             if (grandKey === undefined) return renamed;
@@ -302,7 +393,7 @@ function move(
         }
     }
 
-    if (fromKey !== undefined) removeAt(fromParent, fromKey);
+    if (fromKey !== undefined) removeAt(fromParent, fromKey, run);
 
     const [toParent, toKey] = evaluatePointer(toTokens, fromKey === undefined ? undefined : target);
     if (toKey === undefined) return fromValue;
@@ -320,21 +411,25 @@ function move(
         return target;
     }
 
-    addAt(toTokens, toParent, toKey, fromValue);
+    addAt(toTokens, toParent, toKey, fromValue, run);
     return target;
 }
 
-function copy(target: Json | undefined, from: string, to: string): Json | undefined {
+function copy(target: Json | undefined, from: string, to: string, run: Run | undefined): Json | undefined {
     const fromTokens = decodePointer(from);
     const [, , value] = evaluatePointer(fromTokens, target, true);
-    return add(target, to, value);
+    sortKeysWithin(value, run);
+    return add(target, to, value, run);
 }
 
-function test(target: Json | undefined, path: string, test: Json | undefined): Json | undefined {
+function test(target: Json | undefined, path: string, test: Json | undefined, run?: Run): Json | undefined {
     const tokens = decodePointer(path);
     const [, , value] = evaluatePointer(tokens, target, true);
 
-    if (!deepEquals(value, test)) throw new TestError(deepClone(value), test);
+    if (!deepEquals(value, test)) {
+        sortKeysWithin(value, run);
+        throw new TestError(deepClone(value), test);
+    }
 
     return target;
 }
