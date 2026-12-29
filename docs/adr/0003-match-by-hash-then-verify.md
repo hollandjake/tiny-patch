@@ -9,3 +9,4 @@
 - The added differences can end up between two operations that would otherwise be merged into one, such as a `remove` and an `add`. They are only merged when the first is still the last operation in the patch.
 - The default hash never guesses an identity from fields such as `id`. Callers opt in with `DiffOptions.hash`.
 - Hashes are cached by reference for one `diff` call only. Keeping them longer would return stale hashes for values that the caller changed in between.
+- Arrays with few changes are not hashed (ADR 0002), so collisions can't lengthen their patches. A custom `hash` always decides how elements match, so it turns that shortcut off.
