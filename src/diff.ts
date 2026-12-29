@@ -49,7 +49,16 @@ export function diff(
 ): Maxi.Patch | Mini.Patch {
     const hashCtx: HashContext = { hash: options?.hash ?? hash, cache: new WeakMap() };
 
-    const unchanged: Unchanged = { paths: [], hashes: [], values: [], roots: [oldJson, newJson] };
+    const unchanged: Unchanged = {
+        paths: [],
+        hashes: [],
+        values: [],
+        roots: [oldJson, newJson],
+        lookups: 0,
+        firstByHash: undefined,
+        indexed: 0,
+        removed: undefined,
+    };
     const pendingPatch: PendingOp[] = [];
     generateDiff(oldJson, newJson, unchanged, pendingPatch, "", hashCtx);
 
@@ -68,28 +77,46 @@ export function diff(
     }
 }
 
-function recordUnchanged(unchanged: Unchanged, hashValue: number, path: string, jsonValue: MaybeReadonly<Json>): void {
+function recordUnchanged(
+    unchanged: UnchangedList,
+    hashValue: number,
+    path: string,
+    jsonValue: MaybeReadonly<Json>,
+): void {
     unchanged.paths.push(path);
     unchanged.hashes.push(hashValue);
     unchanged.values.push(jsonValue);
 }
 
+const UNCHANGED_SCAN_LOOKUPS = 64;
+
 type UnchangedMatch = { path: string; value: MaybeReadonly<Json> };
 
 function findUnchanged(unchanged: Unchanged, hashValue: number): UnchangedMatch | undefined {
     const hashes = unchanged.hashes;
-    for (let i = 0, l = hashes.length; i < l; i++) {
-        if (hashes[i] === hashValue) {
-            return { path: unchanged.paths[i] as string, value: unchanged.values[i] as MaybeReadonly<Json> };
+    let i: number | undefined;
+
+    if (unchanged.lookups < UNCHANGED_SCAN_LOOKUPS) {
+        unchanged.lookups++;
+        i = hashes.indexOf(hashValue);
+    } else {
+        if (unchanged.firstByHash === undefined) unchanged.firstByHash = new Map();
+        const firstByHash = unchanged.firstByHash;
+        for (; unchanged.indexed < hashes.length; unchanged.indexed++) {
+            const h = hashes[unchanged.indexed] as number;
+            if (!firstByHash.has(h)) firstByHash.set(h, unchanged.indexed);
         }
+        i = Number.isNaN(hashValue) ? undefined : firstByHash.get(hashValue);
     }
-    return undefined;
+
+    if (i === undefined || i === -1) return undefined;
+    return { path: unchanged.paths[i] as string, value: unchanged.values[i] as MaybeReadonly<Json> };
 }
 
 function gatherUnchanged(unchanged: Unchanged, hashCtx: HashContext): void {
     if (unchanged.roots === undefined) return;
 
-    const gathered: Unchanged = { paths: [], hashes: [], values: [], roots: undefined };
+    const gathered: UnchangedList = { paths: [], hashes: [], values: [] };
     generateUnchanged(unchanged.roots[0], unchanged.roots[1], gathered, "", hashCtx);
 
     const { paths, hashes, values } = unchanged;
@@ -106,7 +133,7 @@ function gatherUnchanged(unchanged: Unchanged, hashCtx: HashContext): void {
 function generateUnchanged(
     oldJson: MaybeReadonly<Json | undefined>,
     newJson: MaybeReadonly<Json | undefined>,
-    unchanged: Unchanged,
+    unchanged: UnchangedList,
     path: string,
     hashCtx: HashContext,
 ): void {
@@ -137,7 +164,7 @@ function generateUnchanged(
 function generateUnchangedObject(
     oldJson: MaybeReadonly<JsonObject>,
     newJson: MaybeReadonly<JsonObject>,
-    unchanged: Unchanged,
+    unchanged: UnchangedList,
     path: string,
     hashCtx: HashContext,
 ): void {
@@ -240,6 +267,8 @@ function generateObjectDiff(
             generateDiff(oldValue, newValue, unchanged, patches, `${path}/${encodeSegment(oldKey)}`, hashCtx);
         } else {
             removed = true;
+            if (unchanged.removed === undefined) unchanged.removed = new Set();
+            unchanged.removed.add(oldValue);
             patches.push({ op: "remove", path: `${path}/${encodeSegment(oldKey)}`, value: oldValue });
         }
     }
@@ -266,7 +295,7 @@ function generateObjectDiff(
             }
         }
 
-        const previousIndex = findValueInPatch(newVal, patches);
+        const previousIndex = unchanged.removed?.has(newVal) ? findValueInPatch(newVal, patches) : -1;
         const previous = previousIndex !== -1 ? patches[previousIndex] : undefined;
 
         if (previous !== undefined && previous.op === "remove" && canDelayRemove(previousIndex, patches)) {
@@ -555,9 +584,12 @@ function findCopyInArray(hash: number, applied: AppliedOp[], arrUnchanged: Hashe
 type PendingOp =
     Maxi.AddOp | (Maxi.RemoveOp & { value?: MaybeReadonly<Json> }) | Maxi.ReplaceOp | Maxi.MoveOp | Maxi.CopyOp;
 
-type Unchanged = {
-    paths: string[];
-    hashes: number[];
-    values: MaybeReadonly<Json>[];
+type UnchangedList = { paths: string[]; hashes: number[]; values: MaybeReadonly<Json>[] };
+
+type Unchanged = UnchangedList & {
     roots: [MaybeReadonly<Json | undefined>, MaybeReadonly<Json | undefined>] | undefined;
+    lookups: number;
+    firstByHash: Map<number, number> | undefined;
+    indexed: number;
+    removed: Set<unknown> | undefined;
 };

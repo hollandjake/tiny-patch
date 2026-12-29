@@ -633,3 +633,54 @@ describe("unchanged values", () => {
         ]);
     });
 });
+
+describe("many added keys", () => {
+    const added = (n: number, value: (i: number) => Json) =>
+        Object.fromEntries(Array.from({ length: n }, (_, i) => [`n${i}`, value(i)]));
+
+    test.each([63, 64, 65, 200])("copies from the first unchanged path with %i added keys", (n) => {
+        const base = { a: "x", b: "y", c: "x", d: "y" };
+        const patch = diff(base, { ...base, ...added(n, (i) => (i % 2 ? "y" : "x")) });
+        expect(patch).toEqual(
+            Array.from({ length: n }, (_, i) => ({ op: "copy", path: `/n${i}`, from: i % 2 ? "/b" : "/a" })),
+        );
+    });
+
+    test("finds values that became unchanged after the index was built", () => {
+        const a = { k: 1, m: {}, l: ["p", "q"], z: {} };
+        const b = { k: 1, m: { late: "q" }, l: ["p", "q", "r"], z: added(100, () => 1) };
+        const patch = diff(a, b);
+        expect(patch.filter((op) => op.op === "copy")).toHaveLength(101);
+        expect(patch).toContainEqual({ op: "copy", path: "/m/late", from: "/l/1" });
+        expect(apply(a, patch)).toEqual(b);
+    });
+
+    test("a custom hash returning NaN never matches", () => {
+        const patch = diff({ a: 1 }, { a: 1, ...added(100, () => 1) }, { hash: () => Number.NaN });
+        expect(patch.every((op) => op.op === "add")).toBe(true);
+    });
+
+    test("compares removed values with ===", () => {
+        expect(diff({ a: Number.NaN }, { b: Number.NaN })).toEqual([
+            { op: "remove", path: "/a" },
+            { op: "add", path: "/b", value: Number.NaN },
+        ]);
+        expect(diff({ a: -0 }, { b: 0 })).toEqual([{ op: "move", from: "/a", path: "/b" }]);
+    });
+
+    test("moves each removed value once, in patch order", () => {
+        expect(diff({ a: 1, b: 1 }, { c: 1, d: 1, e: 1 })).toEqual([
+            { op: "move", from: "/b", path: "/c" },
+            { op: "move", from: "/a", path: "/d" },
+            { op: "add", path: "/e", value: 1 },
+        ]);
+    });
+
+    test("does not move a removed value when an earlier operation has the same value", () => {
+        expect(diff({ a: 1, b: 2 }, { b: 1, c: 1 })).toEqual([
+            { op: "replace", path: "/b", value: 1 },
+            { op: "remove", path: "/a" },
+            { op: "add", path: "/c", value: 1 },
+        ]);
+    });
+});

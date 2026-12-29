@@ -11,5 +11,6 @@ Speed is a goal of this library, so some code is less idiomatic than it could be
 - **Pointers:** segments are scanned once for `~` and `/` before escaping (2x faster for short keys), and `replaceAll` with a string beat a regex by 25-30%.
 - **Early exits:** `deepEquals` and `diff` return at once for the same reference, and `diff` compares two arrays before hashing them, because most nested arrays in real documents are unchanged. Object members are checked before their path is built.
 - **Copy sources:** `diff` gathers and hashes unchanged values only when an object gains a key (about 3x faster for parsed documents that gain none). Values already recorded from arrays go after them, so the source does not depend on when this happens.
-- **Small lists:** unchanged paths are kept in arrays and searched in order, because there are too few of them to repay a `Map`.
+- **Small lists:** unchanged paths are kept in arrays and searched in order for the first 64 lookups. Only then does `diff` build a `Map`, which made diffs with few lookups 4-15% slower on Node and only paid off after 32-128 lookups in 100 or more unchanged paths. The first path with a hash wins, and `NaN` never matches.
+- **Removed values:** `diff` keeps a `Set` of them, because an added key can only become a `move` if its value is in there. This skips searching the patch for every added key (filling an empty object with 10,000 keys: over 40x faster).
 - **Own keys:** `hasOwnProperty.call` was faster than `Object.hasOwn` and `in` on JavaScriptCore.

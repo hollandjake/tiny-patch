@@ -17,6 +17,9 @@ const base = {
     bar: [1, 2, 3, 4],
 };
 
+const recordsFrom = (from: number) =>
+    Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`k${from + i}`, { id: from + i, tags: ["a", "b"] }]));
+
 const scenarios = {
     add: {
         oldVal: baseNoBar,
@@ -37,6 +40,14 @@ const scenarios = {
     copy: {
         oldVal: base,
         newVal: { ...base, bar: [{ qux: "hello" }, 1, 2, 3, 4] },
+    },
+    "add 1000 keys": {
+        oldVal: { version: 1 },
+        newVal: { version: 1, ...recordsFrom(0) },
+    },
+    "replace 1000 keys": {
+        oldVal: recordsFrom(0),
+        newVal: recordsFrom(1000),
     },
 } satisfies Record<string, { oldVal: Json; newVal: Json }>;
 
