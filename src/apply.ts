@@ -50,10 +50,12 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
         const op = maxiPatch[i];
         switch (op.op) {
             case "add":
-                result = add(result, op.path, op.value);
+                result = add(result, op.path, op.value, run, maxiPatch, i);
+                if (run !== undefined && run.last > i) i = run.last;
                 break;
             case "remove":
-                result = remove(result, op.path);
+                result = remove(result, op.path, run, maxiPatch, i);
+                if (run !== undefined && run.last > i) i = run.last;
                 break;
             case "replace":
                 result = replace(result, op.path, op.value);
@@ -76,14 +78,21 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
     return result;
 }
 
-function add(target: Json | undefined, path: string, value: Json): Json | undefined {
+function add(
+    target: Json | undefined,
+    path: string,
+    value: Json,
+    run?: Run,
+    patch: Maxi.Patch = [],
+    index = 0,
+): Json | undefined {
     const tokens = decodePointer(path);
-    value = deepClone(value);
-
     const [parent, key] = evaluatePointer(tokens, target);
-    if (key === undefined) return value;
+    if (key === undefined) return deepClone(value);
 
-    addAt(tokens, parent, key, value);
+    if (run === undefined || !applyArrayRun(run, parent, path, patch, index)) {
+        addAt(tokens, parent, key, deepClone(value));
+    }
     return target;
 }
 
@@ -97,7 +106,13 @@ function addAt(tokens: string[], parent: JsonObject | JsonArray, key: string, va
     }
 }
 
-function remove(target: Json | undefined, path: string): Json | undefined {
+function remove(
+    target: Json | undefined,
+    path: string,
+    run: Run | undefined,
+    patch: Maxi.Patch,
+    index: number,
+): Json | undefined {
     const tokens = decodePointer(path);
 
     if (tokens.length === 0) return undefined;
@@ -105,8 +120,59 @@ function remove(target: Json | undefined, path: string): Json | undefined {
     const [parent, key] = evaluatePointer(tokens, target, true);
     if (key === undefined) return undefined;
 
-    removeAt(parent, key);
+    if (run === undefined || !applyArrayRun(run, parent, path, patch, index)) removeAt(parent, key);
     return target;
+}
+
+const ARRAY_RUN_MIN_LENGTH = 4096;
+const ARRAY_RUN_MIN_OPS = 16;
+
+function applyArrayRun(
+    run: Run,
+    parent: JsonObject | JsonArray,
+    path: string,
+    patch: Maxi.Patch,
+    start: number,
+): boolean {
+    if (!Array.isArray(parent) || parent.length < ARRAY_RUN_MIN_LENGTH) return false;
+
+    const prefix = path.slice(0, path.lastIndexOf("/") + 1);
+    let end = 0;
+    for (let i = start; i < start + ARRAY_RUN_MIN_OPS; i++) {
+        const position = runPosition(patch[i], prefix, end);
+        if (position === -1) return false;
+        end = patch[i].op === "add" ? position + 1 : position;
+    }
+
+    const first = runPosition(patch[start], prefix, 0);
+    const tail: Json[] = [];
+    let read = first;
+    end = first;
+    for (let i = start; i < patch.length; i++) {
+        const op = patch[i];
+        const position = runPosition(op, prefix, end);
+        const source = read + position - end;
+        if (position === -1 || source > parent.length || (op.op === "remove" && parent[source] === undefined)) break;
+
+        while (read < source) tail.push(parent[read++]);
+        if (op.op === "add") tail.push(deepClone(op.value));
+        else read++;
+        end = first + tail.length;
+        run.last = i;
+    }
+    if (run.last <= start) return false;
+
+    while (read < parent.length) tail.push(parent[read++]);
+    for (let i = 0, l = tail.length; i < l; i++) parent[first + i] = tail[i];
+    parent.length = first + tail.length;
+    return true;
+}
+
+function runPosition(op: Maxi.Op | undefined, prefix: string, end: number): number {
+    if (op === undefined || (op.op !== "add" && op.op !== "remove")) return -1;
+    const key = siblingKey(op.path, prefix);
+    const position = Number(key);
+    return String(position) === key && Number.isInteger(position) && position >= end ? position : -1;
 }
 
 function removeAt(parent: JsonObject | JsonArray, key: string): void {
