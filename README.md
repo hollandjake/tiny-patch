@@ -111,6 +111,8 @@ A value of `undefined` is a special root case in which a delete operation has ta
 
 If any of the operations fail, an error is thrown with details as to what happened.
 
+To prevent prototype pollution, a pointer containing the key `__proto__` throws an error.
+
 ## Homepage
 
 You can find more about this on [GitHub](https://github.com/hollandjake/tiny-patch).
