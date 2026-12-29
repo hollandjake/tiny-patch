@@ -64,7 +64,10 @@ const largeMapScenarios = {
 const rows = Array.from({ length: 1000 }, (_, id) => ({ id, name: `user ${id}` }));
 const withOneEdit = rows.map((row) => (row.id === 500 ? { ...row, name: "edited" } : row));
 
+const comments = Array.from({ length: 200 }, (_, i) => ({ id: `c${i}`, text: `text c${i}`, likes: 3, replies: [] }));
+
 const largeArrayScenarios = {
+    "similar comments, 5 removed": { oldVal: comments, newVal: comments.filter((_, i) => i % 40 !== 7) },
     "large array, first moved to last": { oldVal: rows, newVal: [...rows.slice(1), rows[0]] },
     "large array, 30 removed": { oldVal: rows, newVal: rows.filter(({ id }) => id % 33 !== 1) },
     "large array, reversed": { oldVal: rows, newVal: [...rows].reverse() },

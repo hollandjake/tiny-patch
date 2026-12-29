@@ -363,8 +363,8 @@ describe("diff - copies inside an array", () => {
 
     test("adds an element instead of copying a different one that shares its hash", () => {
         const [a, b] = [
-            { x: 1, y: 1 },
-            { x: 2, y: 2 },
+            { x: 21, y: 1695 },
+            { x: 52, y: 1556 },
         ];
         expect(hash(a)).toBe(hash(b));
         expect(diff([a, 0], [a, 0, 1, a, b, b])).not.toContainEqual({ op: "copy", from: "/0", path: "/4" });
@@ -372,12 +372,13 @@ describe("diff - copies inside an array", () => {
 });
 
 describe("diff - array move with a real hash collision", () => {
-    const collisionA = { a: 800, b: 569 };
-    const collisionB = { a: 924, b: 645 };
+    const collisionA = { a: 10, b: 288 };
+    const collisionB = { a: 49, b: 425 };
 
     test("diffs the two values in place instead of trusting the collided hash match, when they land at the same index", () => {
         const a = [collisionA];
         const b = [collisionB];
+        expect(hash(collisionA)).toBe(hash(collisionB));
 
         const patch = diff(a, b);
         expect(apply(a, patch)).toEqual(b);
@@ -423,6 +424,24 @@ describe("diff - array patches are as short as possible", () => {
         expect(diff(a, b)).toEqual(
             Array.from({ length: count }, (_, i): Maxi.Op => ({ op: "remove", path: `/${1 + i * 4}` })),
         );
+    });
+
+    test.each([
+        ["comments", (i: number): Json => ({ id: `c${i}`, text: `text c${i}`, likes: 3, replies: [] })],
+        ["points", (i: number): Json => ({ x: i % 15, y: Math.floor(i / 15) })],
+        [
+            "flags",
+            (i: number): Json => Object.fromEntries([..."abcdefgh"].map((key, bit) => [key, (i >> bit) % 2 === 1])),
+        ],
+    ])("does not mix up similar small objects: %s", (_name, element) => {
+        const a = Array.from({ length: 200 }, (_, i) => element(i));
+        expect(new Set(a.map((value) => hash(value))).size).toBe(a.length);
+        expect(
+            diff(
+                a,
+                a.filter((_, i) => i % 40 !== 7),
+            ),
+        ).toEqual([7, 46, 85, 124, 163].map((index) => ({ op: "remove", path: `/${index}` })));
     });
 
     test("combines moves, removals, additions and edits", () => {
@@ -477,34 +496,35 @@ describe("diff - corrections next to merged operations", () => {
         val !== null && typeof val === "object" && !Array.isArray(val) && "id" in val ? hash(val.id) : hash(val);
 
     test("different small objects can share a hash", () => {
-        expect(hash({ x: 1, y: 1 })).toBe(hash({ x: 2, y: 2 }));
+        expect(hash({ x: 21, y: 1695 })).toBe(hash({ x: 52, y: 1556 }));
+        expect(hash({ w: 18, h: 1912 })).toBe(hash({ w: 22, h: 1708 }));
     });
 
     test.for([
         [
             [
-                { w: 768, h: 1024 },
-                { w: 768, h: 1024 },
+                { w: 18, h: 1912 },
+                { w: 18, h: 1912 },
                 { w: 800, h: 600 },
                 { w: 800, h: 600 },
             ],
             [
                 { w: 800, h: 600 },
                 { w: 800, h: 600 },
-                { w: 1024, h: 768 },
+                { w: 22, h: 1708 },
                 { w: 800, h: 600 },
             ],
         ],
         [
             [
-                { x: 1, y: 0 },
+                { x: 21, y: 1695 },
                 { x: 1, y: 3 },
                 { x: 3, y: 2 },
             ],
             [
                 { x: 2, y: 0 },
                 { x: 3, y: 2 },
-                { x: 0, y: 1 },
+                { x: 52, y: 1556 },
                 { x: 0, y: 0 },
             ],
         ],
@@ -869,12 +889,12 @@ describe("few changes in an array", () => {
 
     test("does not mix up different elements that share a hash", () => {
         const a = [
-            { x: 1, y: 1 },
-            { x: 2, y: 2 },
+            { x: 21, y: 1695 },
+            { x: 52, y: 1556 },
             { x: 3, y: 0 },
         ];
         expect(hash(a[0])).toBe(hash(a[1]));
-        expect(diff(a, [a[0], { x: 2, y: 5 }, a[2]])).toEqual([{ op: "replace", path: "/1/y", value: 5 }]);
+        expect(diff(a, [a[0], { x: 52, y: 5 }, a[2]])).toEqual([{ op: "replace", path: "/1/y", value: 5 }]);
         expect(diff(a, a.slice(1))).toEqual([{ op: "remove", path: "/0" }]);
     });
 

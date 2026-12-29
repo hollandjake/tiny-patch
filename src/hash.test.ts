@@ -94,6 +94,17 @@ describe("hash", () => {
         });
     });
 
+    test.each([
+        ["integers", { x: 1, y: 1 }, { x: 2, y: 2 }],
+        ["swapped integers", { x: 1, y: 0 }, { x: 0, y: 1 }],
+        ["fractions", { x: 0.25, y: 0.5 }, { x: 0.5, y: 0.25 }],
+        ["repeated strings", { id: "c1", text: "text c1" }, { id: "c2", text: "text c2" }],
+        ["flags", { a: true, b: false }, { a: false, b: true }],
+        ["array boundaries", [[1, 2]], [[1], 2]],
+    ] as [name: string, a: Json, b: Json][])("tells similar values apart: %s", (_name, a, b) => {
+        expect(hash(a)).not.toBe(hash(b));
+    });
+
     test("does not stack overflow on a deeply nested object, and matches the shallow-recursive result", () => {
         const depth = 100_000;
         const makeDeep = () => {
@@ -127,6 +138,32 @@ describe("hash", () => {
 
         expect(hash({ a: array })).toBe(hash({ a: [1, 2, 3] }));
         expect(hasThrown).toBe(true);
+    });
+
+    test("gives the same hash wherever the stack overflows", () => {
+        const create = (): Json => ({ a: [1, [2.5, []], { b: [true, "x"], c: -0 }], d: { e: [[3], null], f: {} } });
+        const membersOf = (value: Json): [object, string][] =>
+            value === null || typeof value !== "object"
+                ? []
+                : Object.entries(value).flatMap(([key, child]) => [[value, key], ...membersOf(child)]);
+        const count = membersOf(create()).length;
+
+        for (let i = 0; i < count; i++) {
+            const json = create();
+            const [parent, key] = membersOf(json)[i];
+            const child = parent[key as never];
+            let hasThrown = false;
+            Object.defineProperty(parent, key, {
+                enumerable: true,
+                get() {
+                    if (hasThrown) return child;
+                    hasThrown = true;
+                    throw new RangeError("simulated stack overflow");
+                },
+            });
+            expect(hash(json)).toBe(hash(create()));
+            expect(hasThrown).toBe(true);
+        }
     });
 
     test("does not stack overflow on a deeply nested array, exercising the iterative fallback's array-frame path", () => {
@@ -220,6 +257,20 @@ describe("sortedHashArray", () => {
         for (const entry of result) {
             expect(entry.value).toBe(input[entry.index]);
         }
+    });
+
+    test.each([1, 2, 31, 32, 33, 1000, 2 ** 21 + 1])("sorts %i elements by any custom hash", (length) => {
+        const input = Array.from({ length }, (_, i) => i);
+        const custom = (val: Json) => [-1, 0, 2 ** 32 - 2, 1.5, NaN][(val as number) % 5];
+        const result = sortedHashArray(input, { hash: custom, cache: new WeakMap() });
+
+        const isOrdered = result.every(({ hash, index }, i) => {
+            const previous = result[i - 1];
+            return i === 0 || previous.hash < hash || (previous.hash === hash && previous.index < index);
+        });
+        expect(isOrdered).toBe(true);
+        expect(result.every(({ value, index, hash }) => value === index && hash === custom(value) >>> 0)).toBe(true);
+        expect(new Set(result.map(({ index }) => index)).size).toBe(length);
     });
 
     test("is stable: equal-hash (duplicate value) elements keep their original relative order", () => {
