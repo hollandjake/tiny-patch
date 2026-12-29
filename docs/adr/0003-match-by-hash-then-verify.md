@@ -11,3 +11,4 @@
 - The default hash never guesses an identity from fields such as `id`. Callers opt in with `DiffOptions.hash`.
 - Hashes are cached by reference for one `diff` call only. Keeping them longer would return stale hashes for values that the caller changed in between.
 - Arrays with few changes are not hashed (ADR 0002), so collisions can't lengthen their patches. A custom `hash` always decides how elements match, so it turns that shortcut off.
+- A value that only shares a hash with the default `hash` is added, not copied and corrected. With a custom `hash`, each source is corrected in a copy once at most. Otherwise 300 elements with one `id`, the first of them large, turned 6 kB of input into a 3 MB patch.
