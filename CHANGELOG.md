@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.2](https://github.com/hollandjake/tiny-patch/compare/v2.0.1...v2.0.2) (2026-12-29)
+
+
+### Performance Improvements
+
+* apply separated renames without rebuilding the object each time ([0984f66](https://github.com/hollandjake/tiny-patch/commit/0984f66aaa8c63f73e60e3c9c55a79e9994bf185))
+* diff deeply nested arrays in linear time ([7114aee](https://github.com/hollandjake/tiny-patch/commit/7114aeeb67cb795db3823290452e16d340905092))
+* find moves without scanning the patch for every object ([e20ceef](https://github.com/hollandjake/tiny-patch/commit/e20ceef7e4bd1a6f3bcd57cd66055b03a32b223b))
+
 ## [2.0.1](https://github.com/hollandjake/tiny-patch/compare/v2.0.0...v2.0.1) (2026-12-29)
 
 
