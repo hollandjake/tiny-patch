@@ -393,14 +393,13 @@ function move(
 
     const [fromParent, fromKey, fromValue] = evaluatePointer(fromTokens, target, true, run?.lists);
 
-    if (preserveKeyOrder) {
+    if (preserveKeyOrder && !Array.isArray(fromParent) && fromTokens.length === toTokens.length) {
         const [toParent, toKey] = evaluatePointer(toTokens, target, false, run?.lists);
 
         if (
             fromKey !== undefined &&
             toKey !== undefined &&
             fromParent === toParent &&
-            !Array.isArray(fromParent) &&
             (fromKey === toKey || !hasOwn(fromParent, toKey))
         ) {
             if (fromKey === toKey) return target;
