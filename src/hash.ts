@@ -156,6 +156,7 @@ export type HashFn = (val: Json) => number;
 export interface HashContext {
     hash: HashFn;
     cache: HashCache;
+    differences?: Map<unknown, unknown> | undefined;
 }
 
 export function cachedHash<T>(value: T, ctx: HashContext): number {

@@ -71,9 +71,20 @@ const largeArrayScenarios = {
     "large array, doubled": { oldVal: rows, newVal: [...rows, ...rows.map((row) => ({ ...row, name: "new" }))] },
 } satisfies Record<string, { oldVal: Json; newVal: Json }>;
 
+const replyChain = (depth: number, body: string): Json => ({
+    id: depth,
+    body: depth === 0 ? body : `comment ${depth}`,
+    replies: depth === 0 ? [] : [replyChain(depth - 1, body)],
+});
+
+const nestedScenarios = {
+    "reply chain, 30 levels": { oldVal: replyChain(30, "old"), newVal: replyChain(30, "new") },
+    "reply chain, 200 levels": { oldVal: replyChain(200, "old"), newVal: replyChain(200, "new") },
+} satisfies Record<string, { oldVal: Json; newVal: Json }>;
+
 const bench = withCodSpeed(new Bench({ name: "diff" }));
 
-Object.entries({ ...scenarios, ...largeMapScenarios, ...largeArrayScenarios }).forEach(
+Object.entries({ ...scenarios, ...largeMapScenarios, ...largeArrayScenarios, ...nestedScenarios }).forEach(
     ([action, { oldVal, newVal }]) => {
         bench.add(action, () => {
             diff(oldVal, newVal);

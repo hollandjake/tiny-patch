@@ -825,3 +825,54 @@ describe("few changes in an array", () => {
         expect(seen).toContain(x);
     });
 });
+
+describe("nested changes", () => {
+    const counted = (v: Json, onRead: () => void) =>
+        Object.defineProperty({}, "v", {
+            enumerable: true,
+            get: () => {
+                onRead();
+                return v;
+            },
+        }) as Json;
+    const nest = (leaf: Json, wrap: (inner: Json, level: number) => Json) => {
+        let doc = leaf;
+        for (let i = 0; i < 200; i++) doc = wrap(doc, i);
+        return doc;
+    };
+
+    test.each<[string, Json, Json, (inner: Json, level: number) => Json]>([
+        ["arrays", 1, 2, (inner, i) => [inner, i]],
+        ["replies", 1, 2, (inner, i) => ({ id: i, replies: [inner] })],
+        ["replies after others", 1, 2, (inner, i) => ({ id: i, replies: [{ id: -i }, inner] })],
+        ["objects around one that gains a key", {}, { added: true }, (inner, i) => ({ inner, id: i })],
+    ])("reads the changed value a fixed number of times: %s", (_, oldValue, newValue, wrap) => {
+        let reads = 0;
+        const count = () => reads++;
+        const a = nest(counted(oldValue, count), wrap);
+        const b = nest(counted(newValue, count), wrap);
+        const patch = diff(a, b);
+        expect(reads).toBeLessThan(20);
+        expect(deepEquals(apply(a, patch), b)).toBe(true);
+    });
+
+    test("the same object in several places is compared with each partner", () => {
+        const shared = { list: [[1], [2]] };
+        const a = { p: [[shared]], q: [[shared]], r: [[shared]] };
+        const b = { p: [[{ list: [[1], [3]] }]], q: [[{ list: [[1], [2]] }]], r: [[{ list: [[4], [2]] }]] };
+        expect(diff(a, b)).toEqual([
+            { op: "replace", path: "/r/0/0/list/0/0", value: 4 },
+            { op: "replace", path: "/p/0/0/list/1/0", value: 3 },
+        ]);
+        expect(deepEquals(apply(b, diff(b, a)), a)).toBe(true);
+    });
+
+    test("nothing is remembered after the call", () => {
+        const a = [[[1]]];
+        const b = [[[2]]];
+        expect(diff(a, b)).toHaveLength(1);
+        (b[0] as number[][])[0] = [1];
+        (a[0] as number[][])[0] = [1];
+        expect(diff(a, b)).toEqual([]);
+    });
+});
