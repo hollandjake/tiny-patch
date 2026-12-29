@@ -40,6 +40,9 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
                     return true;
                 }
 
+                // Without this, an object equals an array that has the same keys, e.g. {} and []
+                if (Array.isArray(b)) return false;
+
                 const bKeys = Object.keys(b as object);
                 const bLength = bKeys.length;
                 if (Object.keys(a).length !== bLength) return false;
@@ -89,6 +92,8 @@ function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
 
                     break;
                 }
+
+                if (Array.isArray(y)) return false; // same reasoning as equalRecursive
 
                 const yKeys = Object.keys(y as object);
                 const yLength = yKeys.length;
