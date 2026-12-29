@@ -4,6 +4,7 @@ import { deepEquals } from "./deepEquals";
 import { deepFreeze } from "./deepFreeze";
 import { diff, type DiffOptions } from "./diff";
 import { hash } from "./hash";
+import type { Maxi } from "./patch";
 import type { Json, JsonArray, JsonObject } from "./types";
 
 const nullA = null;
@@ -728,5 +729,99 @@ describe("many added keys", () => {
             { op: "remove", path: "/a" },
             { op: "add", path: "/c", value: 1 },
         ]);
+    });
+});
+
+describe("few changes in an array", () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, id) => ({ id, name: `user ${id}`, n: { x: id } }));
+
+    test.each([
+        [1, 1],
+        [8, 1],
+        [20, 1],
+        [2, 5],
+        [7, 5],
+        [8, 5],
+        [9, 5],
+    ])("%i edited elements, %i apart, are each diffed in place", (count, distance) => {
+        const a = rows(50);
+        const isEdited = (id: number) => id % distance === 0 && id < count * distance;
+        const b = a.map((row) => (isEdited(row.id) ? { ...row, name: "new" } : row));
+        const expected = a
+            .filter(({ id }) => isEdited(id))
+            .map(({ id }): Maxi.Op => ({ op: "replace", path: `/${id}/name`, value: "new" }));
+        expect(diff(a, b)).toEqual(expected);
+        expect(diff(a, structuredClone(b))).toEqual(expected);
+    });
+
+    test.each([0, 10, 19])("adds and removes a single element at %i", (index) => {
+        const all = rows(20);
+        const without = all.filter((row) => row.id !== index);
+        expect(diff(all, without)).toEqual([{ op: "remove", path: `/${index}` }]);
+        expect(diff(without, all)).toEqual([{ op: "add", path: `/${index}`, value: all[index] }]);
+    });
+
+    test("replaces primitives", () => {
+        expect(diff([1, "a", null, {}], [1, "b", 0, {}])).toEqual([
+            { op: "replace", path: "/1", value: "b" },
+            { op: "replace", path: "/2", value: 0 },
+        ]);
+    });
+
+    test("still copies an added element that equals another one", () => {
+        const [x, y, z] = rows(3);
+        expect(diff([x, y, z], [x, y, z, x])).toEqual([{ op: "copy", from: "/0", path: "/3" }]);
+    });
+
+    test("still moves swapped elements", () => {
+        const [x, y, z] = rows(3);
+        const patch = diff([x, y, z], [z, y, x]);
+        expect(patch.every((op) => op.op === "move")).toBe(true);
+        expect(apply([x, y, z], patch)).toEqual([z, y, x]);
+    });
+
+    test("an earlier element does not hide a move inside a later one", () => {
+        expect(diff([[], { x: 0, y: 1 }], [1, { id: 1 }])).toEqual([
+            { op: "replace", path: "/0", value: 1 },
+            { op: "remove", path: "/1/x" },
+            { op: "move", from: "/1/y", path: "/1/id" },
+        ]);
+    });
+
+    test("an added key can copy from the unchanged elements, but not from an edited one", () => {
+        const [x, y, z] = rows(3);
+        const edited = { ...y, name: "new" };
+        expect(diff({ list: [x, y, z], k: {} }, { list: [x, edited, z], k: { z, edited } })).toEqual([
+            { op: "add", path: "/k/z", value: z },
+            { op: "add", path: "/k/edited", value: edited },
+            { op: "replace", path: "/list/1/name", value: "new" },
+        ]);
+        expect(diff({ k: {}, list: [x, y, z] }, { k: { z, edited }, list: [x, edited, z] })).toEqual([
+            { op: "replace", path: "/list/1/name", value: "new" },
+            { op: "copy", path: "/k/z", from: "/list/2" },
+            { op: "add", path: "/k/edited", value: edited },
+        ]);
+    });
+
+    test("does not mix up different elements that share a hash", () => {
+        const a = [
+            { x: 1, y: 1 },
+            { x: 2, y: 2 },
+            { x: 3, y: 0 },
+        ];
+        expect(hash(a[0])).toBe(hash(a[1]));
+        expect(diff(a, [a[0], { x: 2, y: 5 }, a[2]])).toEqual([{ op: "replace", path: "/1/y", value: 5 }]);
+        expect(diff(a, a.slice(1))).toEqual([{ op: "remove", path: "/0" }]);
+    });
+
+    test("leaves matching to a custom hash", () => {
+        const [x, y, z] = rows(3);
+        const seen: Json[] = [];
+        const byId = (val: Json) => {
+            seen.push(val);
+            return hash((val as { id: number }).id);
+        };
+        diff([x, y, z], [x, { ...y, name: "new" }, z], { hash: byId });
+        expect(seen).toContain(x);
     });
 });

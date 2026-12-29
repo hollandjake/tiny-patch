@@ -54,6 +54,7 @@ export function diff(
         hashes: [],
         values: [],
         roots: [oldJson, newJson],
+        arrays: [],
         lookups: 0,
         firstByHash: undefined,
         indexed: 0,
@@ -111,6 +112,18 @@ function findUnchanged(unchanged: Unchanged, hashValue: number): UnchangedMatch 
 
     if (i === undefined || i === -1) return undefined;
     return { path: unchanged.paths[i] as string, value: unchanged.values[i] as MaybeReadonly<Json> };
+}
+
+function recordUnchangedArrays(unchanged: Unchanged, hashCtx: HashContext): void {
+    if (unchanged.arrays.length === 0) return;
+
+    for (const { path, values, changed } of unchanged.arrays) {
+        for (let i = 0, l = values.length; i < l; i++) {
+            if (!changed.includes(i))
+                recordUnchanged(unchanged, cachedHash(values[i], hashCtx), `${path}/${i}`, values[i]);
+        }
+    }
+    unchanged.arrays = [];
 }
 
 function gatherUnchanged(unchanged: Unchanged, hashCtx: HashContext): void {
@@ -282,6 +295,7 @@ function generateObjectDiff(
         const newVal = newJson[newKey];
 
         gatherUnchanged(unchanged, hashCtx);
+        recordUnchangedArrays(unchanged, hashCtx);
 
         if (unchanged.hashes.length > 0) {
             const match = findUnchanged(unchanged, cachedHash(newVal, hashCtx));
@@ -369,12 +383,85 @@ function generateArrayDiff(
         return;
     }
 
-    if (deepEquals(oldJson, newJson)) return;
+    const shorter = Math.min(oldJson.length, newJson.length);
+    let start = 0;
+    while (start < shorter && deepEquals(oldJson[start], newJson[start])) start++;
+    if (start === oldJson.length && start === newJson.length) return;
+
+    if (diffFewChanges(oldJson, newJson, start, unchanged, patches, path, hashCtx)) return;
 
     const arrayPatches = transformArray(oldJson, newJson, unchanged, path, hashCtx);
     for (let i = 0, l = arrayPatches.length; i < l; i++) {
         patches.push(arrayPatches[i] as PendingOp);
     }
+}
+
+const MAX_EDITED_ELEMENTS = 8;
+
+function diffFewChanges(
+    oldJson: MaybeReadonly<JsonArray>,
+    newJson: MaybeReadonly<JsonArray>,
+    start: number,
+    unchanged: Unchanged,
+    patches: PendingOp[],
+    path: string,
+    hashCtx: HashContext,
+): boolean {
+    const growth = newJson.length - oldJson.length;
+    if (hashCtx.hash !== hash || growth > 1 || growth < -1) return false;
+
+    const changed = [start];
+    const oldOffset = growth === 1 ? -1 : 0;
+    const newOffset = growth === -1 ? -1 : 0;
+    for (let i = start + 1, l = Math.max(oldJson.length, newJson.length); i < l; i++) {
+        if (deepEquals(oldJson[i + oldOffset], newJson[i + newOffset])) continue;
+        const areMostEdited = changed.length > 2 + (i - start) / 4;
+        if (growth !== 0 || areMostEdited || changed.length === MAX_EDITED_ELEMENTS) return false;
+        changed.push(i);
+    }
+
+    if (growth === 0 && changed.length > 1) {
+        for (const index of changed) {
+            for (const other of changed) if (isSameElement(newJson[other], oldJson[index])) return false;
+        }
+    }
+
+    for (const index of changed) {
+        for (let i = 0, l = newJson.length; i < l; i++) {
+            if (growth !== 1 && isSameElement(newJson[i], oldJson[index])) return false;
+            if (growth !== -1 && i !== index && isSameElement(newJson[i], newJson[index])) return false;
+        }
+    }
+
+    for (const index of changed) {
+        const elementPath = `${path}/${index}`;
+        const removed = oldJson[index];
+        const added = newJson[index];
+        if (growth === -1) {
+            patches.push({ op: "remove", path: elementPath });
+        } else if (growth === 1) {
+            patches.push({ op: "add", value: deepClone<Json>(added), path: elementPath });
+        } else if (typeof removed === "object" && removed !== null && typeof added === "object" && added !== null) {
+            const nested: PendingOp[] = [];
+            generateDiff(removed, added, unchanged, nested, elementPath, hashCtx);
+            for (const op of nested) patches.push(op);
+        } else {
+            patches.push({ op: "replace", value: deepClone<Json>(added), path: elementPath });
+        }
+    }
+
+    unchanged.arrays.push({ path, values: newJson, changed: growth === -1 ? [] : changed });
+    return true;
+}
+
+function isSameElement(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {
+    if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+    for (const key in a) {
+        const value = a[key as never] as Json;
+        if (typeof value !== "object" && value !== b[key as never]) return false;
+        break;
+    }
+    return deepEquals(a, b);
 }
 
 function transformArray(
@@ -535,6 +622,7 @@ function transformArray(
         }
     }
 
+    recordUnchangedArrays(unchanged, hashCtx);
     for (const y of matched) recordUnchanged(unchanged, y.hash, `${path}/${y.index}`, y.value as Json);
 
     return arrtmp;
@@ -664,6 +752,7 @@ type UnchangedList = { paths: string[]; hashes: number[]; values: MaybeReadonly<
 
 type Unchanged = UnchangedList & {
     roots: [MaybeReadonly<Json | undefined>, MaybeReadonly<Json | undefined>] | undefined;
+    arrays: { path: string; values: MaybeReadonly<JsonArray>; changed: number[] }[];
     lookups: number;
     firstByHash: Map<number, number> | undefined;
     indexed: number;
