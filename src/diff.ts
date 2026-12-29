@@ -640,12 +640,8 @@ function mayMoveOrCopy(
         const repeats = findRepeatByKey(oldJson, newJson, changes);
         if (repeats !== undefined) return repeats;
         const seen = new ValueMap<true>();
-        const isRepeated = (value: MaybeReadonly<Json>): boolean => {
-            const key = typeof value === "object" ? cachedHash(value, hashCtx) | 0 : value;
-            if (seen.get(key)) return true;
-            seen.set(key, true);
-            return false;
-        };
+        const isRepeated = (value: MaybeReadonly<Json>): boolean =>
+            seen.set(typeof value === "object" ? cachedHash(value, hashCtx) | 0 : value, true);
         return changes.some(
             ({ op, source, index }) => isRepeated(oldJson[source]) || (op === "replace" && isRepeated(newJson[index])),
         );
