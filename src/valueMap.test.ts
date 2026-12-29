@@ -16,53 +16,54 @@ afterEach(() => {
     random.mockReset();
 });
 
+const fill = <V>(map: ValueMap<V>, entry: V, count = 100) => {
+    for (let i = 0; i < count; i++) map.set(`filler ${i}`, entry);
+};
+
 describe("ValueMap", () => {
     test.for([0, 0.25, 0.5, 0.75, 0.999_999])("keeps every value apart when the random number is %d", (number) => {
         random.mockReturnValue(number);
-        const map = new ValueMap<number>();
-        values.forEach((value, i) => {
-            expect(map.get(value)).toBeUndefined();
-            map.set(value, i);
-        });
+        for (const count of [0, 50, 100]) {
+            const map = new ValueMap<number>();
+            fill(map, -1, count);
+            values.forEach((value, i) => {
+                expect(map.get(value)).toBeUndefined();
+                expect(map.set(value, i)).toBe(false);
+            });
 
-        values.forEach((value, i) => {
-            expect(map.get(value)).toBe(i);
-        });
+            values.forEach((value, i) => {
+                expect(map.get(value)).toBe(i);
+                expect(map.set(value, i)).toBe(true);
+            });
+        }
     });
 
-    test("treats 0 and -0 as the same value", () => {
+    test.for([0, 100])("treats 0 and -0 as the same value with %d other entries", (count) => {
         const map = new ValueMap<string>();
+        fill(map, "", count);
         map.set(-0, "zero");
 
         expect(map.get(0)).toBe("zero");
     });
 
-    test("replaces the entry of a value", () => {
-        const map = new ValueMap<number>();
-        for (const value of [7, 7.5, "7"]) {
-            map.set(value, 1);
-            map.set(value, 2);
-
-            expect(map.get(value)).toBe(2);
-        }
-    });
-
-    test.for([7, 7.5])("stores %d under another key in every map", (value) => {
-        const keys = [0.1, 0.6].map((number) => {
+    test.for([7, 7.5, "7"])("stores %p under an unpredictable key once the map is large", (value) => {
+        const keysIn = (count: number, number: number) => {
             random.mockReturnValue(number);
             const map = new ValueMap<number>();
             map.set(value, 1);
-            const { entries, decimals } = map as unknown as Record<string, Map<unknown, number> | undefined>;
-            return [...((decimals ?? entries) as Map<unknown, number>).keys()][0];
-        });
+            fill(map, 1, count);
+            const { entries, decimals } = map as unknown as Record<string, Map<unknown, number>>;
+            return [...entries.keys(), ...decimals.keys()].filter((key) => !String(key).startsWith("filler"));
+        };
 
-        expect(keys[0]).not.toBe(keys[1]);
-        expect(keys).not.toContain(value);
+        expect(keysIn(10, 0.1)).toContain(value);
+        expect(keysIn(100, 0.1)).not.toContain(value);
+        if (typeof value === "number") expect(keysIn(100, 0.1)).not.toEqual(keysIn(100, 0.6));
     });
 });
 
 test("diff does not depend on the random number", () => {
-    const rows = (key: string): Json => Array.from({ length: 20 }, (_, i) => ({ [key]: i % 3 ? i / 4 : `${i}` }));
+    const rows = (key: string): Json => Array.from({ length: 90 }, (_, i) => ({ [key]: i % 3 ? i / 4 : `${i}` }));
     const flags = (prefix: string): Json =>
         Object.fromEntries(values.slice(0, 15).map((value, i) => [`${prefix}${i}`, value as number]));
     const from: Json = {
