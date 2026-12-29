@@ -32,17 +32,17 @@
 	<path fill="none" stroke="white" stroke-width="1" stroke-miterlimit="10" d="M65.099998 76.5L73 76.5"/>
 	<path fill="none" stroke="white" stroke-width="1" stroke-miterlimit="10" d="M73 34.5L593 34.5"/>
 	<path fill="none" stroke="white" stroke-width="1" stroke-miterlimit="10" d="M65.099998 34.5L73 34.5"/>
-	<text transform="matrix(0 -1 1 0 11.2 203)" font-size="12" font-family="Liberation Sans" x="-43.015625, -35.011719, -28.337891, -25.003906, -19.003906, -12.330078, -8.9960938, -2.9960938, -0.33007812, 5.6699219, 12.34375, 16.339844, 23.013672, 29.013672, 32.347656, 39.021484, " y="4.1005859, ">
+	<text transform="matrix(0 -1 1 0 11.2 203)" font-size="12" font-family="Helvetica Neue" x="-42.4375, -34.661499, -28.217499, -24.4375, -17.9935, -11.321503, -7.9855042, -1.9855042, 0.67849731, 6.4384918, 12.882492, 15.990494, 23.106491, 29.106491, 32.88649, 39.33049, " y="4.842041, ">
 			Patch size(byte)
 	</text>
-	<text transform="translate(300 17.2)" font-size="12" font-family="Liberation Sans" x="-139.08691, -131.08301, -128.41699, -122.41699, -115.74316, -112.40918, -105.73535, -102.40137, -99.067383, -95.733398, -89.05957, -82.385742, -79.051758, -73.051758, -66.37793, -56.381836, -49.708008, -43.03418, -39.700195, -33.026367, -26.352539, -23.018555, -16.344727, -9.6708984, -6.3369141, -0.33691406, 6.3369141, 13.010742, 19.010742, 22.344727, 25.678711, 32.352539, 36.348633, 39.682617, 43.016602, 49.69043, 56.364258, 59.698242, 66.37207, 73.045898, 76.379883, 83.053711, 89.053711, 95.727539, 99.061523, 102.39551, 110.39941, 113.06543, 119.73926, 126.41309, 129.0791, 132.41309, " y="4.1005859, ">
+	<text transform="translate(300 17.2)" font-size="12" font-family="Helvetica Neue" x="-141.02399, -133.24799, -130.58398, -124.82399, -118.37999, -115.04399, -108.15599, -104.60399, -101.26799, -97.487991, -90.815994, -84.371994, -81.035995, -74.591995, -67.703995, -57.467987, -50.35199, -43.679993, -39.899994, -33.455994, -26.339996, -23.003998, -15.888, -9.4440002, -5.6640015, 0.77999878, 7.4519958, 13.895996, 19.895996, 23.231995, 26.783997, 33.671997, 37.667999, 41.003998, 44.783997, 51.455994, 57.899994, 61.235992, 68.35199, 74.79599, 78.575989, 85.019989, 91.019989, 97.463989, 101.24399, 104.57999, 111.91199, 114.57599, 121.46399, 128.13599, 130.79999, 134.57999, " y="4.842041, ">
 			Size of the computed patches for the dataset Xignite
 	</text>
 	<clipPath id="cl_3">
 		<rect y="371.60001" width="600" height="28.399994"/>
 	</clipPath>
 	<g clip-path="url(#cl_3)">
-		<text transform="translate(116.425 382.6)" font-size="12" font-family="Liberation Sans" x="-26.011719, -22.677734, -20.011719, -13.337891, -7.3378906, -3.3417969, 3.3320312, 10.005859, 13.339844, 19.339844, " y="4.1005859, ">
+		<text transform="translate(116.425 382.6)" font-size="12" font-family="Helvetica Neue" x="-27.121094, -23.341095, -20.677094, -14.005096, -8.0050964, -3.3370972, 3.7789001, 10.2229, 14.002899, 20.446899, " y="4.842041, ">
 				tiny-patch
 		</text>
 	</g>
@@ -50,15 +50,15 @@
 		<rect y="371.60001" width="600" height="28.399994"/>
 	</clipPath>
 	<g clip-path="url(#cl_4)">
-		<text transform="translate(203.075 382.6)" font-size="12" font-family="Liberation Sans" x="-52.351562, -49.017578, -46.351562, -39.677734, -33.677734, -29.681641, -23.007812, -16.333984, -13, -7, -0.32617188, 3.0078125, 7.0039062, 17, 19.666016, 26.339844, 29.005859, 32.339844, 35.005859, 41.679688, 48.353516, " y="4.1005859, ">
-				tiny-patch (minified)
+		<text transform="translate(203.075 382.6)" font-size="12" font-family="Helvetica Neue" x="-52.902344, -49.122345, -46.458344, -39.786346, -33.786346, -29.118347, -22.00235, -15.55835, -11.778351, -5.3343506, 1.3376465, 4.673645, 7.7816467, 18.017654, 20.681656, 27.353653, 30.017654, 36.233658, 42.677658, 49.793655, " y="4.842041, ">
+				tiny-patch (miniﬁed)
 		</text>
 	</g>
 	<clipPath id="cl_5">
 		<rect y="371.60001" width="600" height="28.399994"/>
 	</clipPath>
 	<g clip-path="url(#cl_5)">
-		<text transform="translate(289.725 382.6)" font-size="12" font-family="Liberation Sans" x="-11.664062, -5.6640625, 3.0019531, " y="4.1005859, ">
+		<text transform="translate(289.725 382.6)" font-size="12" font-family="Helvetica Neue" x="-11.449219, -5.2212219, 3.2267761, " y="4.842041, ">
 				JDR
 		</text>
 	</g>
@@ -66,15 +66,15 @@
 		<rect y="371.60001" width="600" height="28.399994"/>
 	</clipPath>
 	<g clip-path="url(#cl_6)">
-		<text transform="translate(376.375 382.6)" font-size="12" font-family="Liberation Sans" x="-5.890625, -3.2246094, -0.55859375, 2.5585938, " y="4.1005859, ">
-				jiff
+		<text transform="translate(376.375 382.6)" font-size="12" font-family="Helvetica Neue" x="-6.125, -3.4609985, -0.79699707, " y="4.842041, ">
+				jiﬀ
 		</text>
 	</g>
 	<clipPath id="cl_7">
 		<rect y="371.60001" width="600" height="28.399994"/>
 	</clipPath>
 	<g clip-path="url(#cl_7)">
-		<text transform="translate(463.025 382.6)" font-size="12" font-family="Liberation Sans" x="-47.007812, -39.677734, -33.003906, -27.003906, -23.669922, -19.673828, -13.673828, -5.6699219, 3.6640625, 12.330078, 16.326172, 24.330078, 31.003906, 34.337891, 40.337891, " y="4.1005859, ">
+		<text transform="translate(463.025 382.6)" font-size="12" font-family="Helvetica Neue" x="-47.675781, -40.787781, -34.343781, -28.343781, -24.563782, -19.895782, -13.667786, -5.8917847, 3.2282104, 11.892212, 16.560211, 24.336212, 30.780212, 34.560211, 41.004211, " y="4.842041, ">
 				Fast-JSON-Patch
 		</text>
 	</g>
@@ -82,7 +82,7 @@
 		<rect y="371.60001" width="600" height="28.399994"/>
 	</clipPath>
 	<g clip-path="url(#cl_8)">
-		<text transform="translate(549.675 382.6)" font-size="12" font-family="Liberation Sans" x="-35.683594, -29.683594, -21.679688, -12.345703, -3.6796875, 2.9941406, 6.328125, 13.001953, 19.675781, 23.009766, 29.009766, " y="4.1005859, ">
+		<text transform="translate(549.675 382.6)" font-size="12" font-family="Helvetica Neue" x="-36.125, -29.897003, -22.121002, -13.001007, -4.3370056, 2.3349915, 5.67099, 12.786987, 19.230988, 23.010986, 29.454987, " y="4.842041, ">
 				JSON8 patch
 		</text>
 	</g>
@@ -90,7 +90,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_a)">
-		<text transform="translate(62.1 371.6)" font-size="12" font-family="Liberation Sans" x="-30.03125, -23.357422, -20.023438, -13.349609, -6.6757812, " y="4.1005859, ">
+		<text transform="translate(62.1 371.6)" font-size="12" font-family="Helvetica Neue" x="-30.023438, -23.35144, -20.015442, -13.343445, -6.6714478, " y="4.842041, ">
 				2,000
 		</text>
 	</g>
@@ -98,7 +98,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_b)">
-		<text transform="translate(62.1 329.45)" font-size="12" font-family="Liberation Sans" x="-30.03125, -23.357422, -20.023438, -13.349609, -6.6757812, " y="4.1005859, ">
+		<text transform="translate(62.1 329.45)" font-size="12" font-family="Helvetica Neue" x="-30.023438, -23.35144, -20.015442, -13.343445, -6.6714478, " y="4.842041, ">
 				4,000
 		</text>
 	</g>
@@ -106,7 +106,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_c)">
-		<text transform="translate(62.1 287.3)" font-size="12" font-family="Liberation Sans" x="-30.03125, -23.357422, -20.023438, -13.349609, -6.6757812, " y="4.1005859, ">
+		<text transform="translate(62.1 287.3)" font-size="12" font-family="Helvetica Neue" x="-30.023438, -23.35144, -20.015442, -13.343445, -6.6714478, " y="4.842041, ">
 				6,000
 		</text>
 	</g>
@@ -114,7 +114,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_d)">
-		<text transform="translate(62.1 245.15)" font-size="12" font-family="Liberation Sans" x="-30.03125, -23.357422, -20.023438, -13.349609, -6.6757812, " y="4.1005859, ">
+		<text transform="translate(62.1 245.15)" font-size="12" font-family="Helvetica Neue" x="-30.023438, -23.35144, -20.015442, -13.343445, -6.6714478, " y="4.842041, ">
 				8,000
 		</text>
 	</g>
@@ -122,7 +122,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_e)">
-		<text transform="translate(62.1 203)" font-size="12" font-family="Liberation Sans" x="-36.703125, -30.029297, -23.355469, -20.021484, -13.347656, -6.6738281, " y="4.1005859, ">
+		<text transform="translate(62.1 203)" font-size="12" font-family="Helvetica Neue" x="-36.695312, -30.023315, -23.351318, -20.01532, -13.343323, -6.6713257, " y="4.842041, ">
 				10,000
 		</text>
 	</g>
@@ -130,7 +130,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_f)">
-		<text transform="translate(62.1 160.85)" font-size="12" font-family="Liberation Sans" x="-36.703125, -30.029297, -23.355469, -20.021484, -13.347656, -6.6738281, " y="4.1005859, ">
+		<text transform="translate(62.1 160.85)" font-size="12" font-family="Helvetica Neue" x="-36.695312, -30.023315, -23.351318, -20.01532, -13.343323, -6.6713257, " y="4.842041, ">
 				12,000
 		</text>
 	</g>
@@ -138,7 +138,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_10)">
-		<text transform="translate(62.1 118.7)" font-size="12" font-family="Liberation Sans" x="-36.703125, -30.029297, -23.355469, -20.021484, -13.347656, -6.6738281, " y="4.1005859, ">
+		<text transform="translate(62.1 118.7)" font-size="12" font-family="Helvetica Neue" x="-36.695312, -30.023315, -23.351318, -20.01532, -13.343323, -6.6713257, " y="4.842041, ">
 				14,000
 		</text>
 	</g>
@@ -146,7 +146,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_11)">
-		<text transform="translate(62.1 76.55)" font-size="12" font-family="Liberation Sans" x="-36.703125, -30.029297, -23.355469, -20.021484, -13.347656, -6.6738281, " y="4.1005859, ">
+		<text transform="translate(62.1 76.55)" font-size="12" font-family="Helvetica Neue" x="-36.695312, -30.023315, -23.351318, -20.01532, -13.343323, -6.6713257, " y="4.842041, ">
 				16,000
 		</text>
 	</g>
@@ -154,7 +154,7 @@
 		<rect width="73.099998" height="400"/>
 	</clipPath>
 	<g clip-path="url(#cl_12)">
-		<text transform="translate(62.1 34.4)" font-size="12" font-family="Liberation Sans" x="-36.703125, -30.029297, -23.355469, -20.021484, -13.347656, -6.6738281, " y="4.1005859, ">
+		<text transform="translate(62.1 34.4)" font-size="12" font-family="Helvetica Neue" x="-36.695312, -30.023315, -23.351318, -20.01532, -13.343323, -6.6713257, " y="4.842041, ">
 				18,000
 		</text>
 	</g>

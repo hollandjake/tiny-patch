@@ -60,7 +60,7 @@ for (const source of SOURCES) {
         .sort((a, b) => a.size - b.size)
         .map(({ library, size }) => {
             const durations = byRuntime.map(({ results }) =>
-                formatDurationString(mean(results[library as keyof Results].map((r) => r.duration))),
+                formatDurationString(mean(results[library].map((r) => r.duration))),
             );
             return `| ${library} | ${Math.floor(size)} | ${durations.join(" | ")} |`;
         });
@@ -85,8 +85,7 @@ await docWriter.write(
     `
 ## Hardware
 - Manufacturer: ${cpuStats.manufacturer}
-- Brand: ${cpuStats.brand}
-- Speed: ${cpuStats.speed}GHz
+- Brand: ${cpuStats.brand}${cpuStats.speed > 0 ? `\n- Speed: ${cpuStats.speed}GHz` : ""}
 
 ## Runtimes
 ${measured.map(({ name, version }) => `- ${name}: ${version}`).join("\n")}

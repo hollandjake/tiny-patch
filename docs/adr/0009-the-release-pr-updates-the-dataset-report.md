@@ -9,3 +9,5 @@ The report in `dataset` went stale, because someone had to remember to run it. T
 - Durations come from a shared GitHub runner. Compare the libraries within one report, not durations between reports. The hardware is listed at the end of the report.
 - The report never blocks a release. If it fails, the release PR has the previous one.
 - Every library is measured on Node and on Bun, each in its own process, because the two differ by up to 2x and most users run Node. Patch sizes do not depend on the runtime, so they are listed once.
+- To be fair to every library, each one runs through all documents a few times before anything is measured, and they take turns to go first. Without that, two copies of the same code differed by up to 13% on Node. Now it is up to 4%, and 11% on Bun.
+- Some cloud machines don't report a CPU speed. The report then leaves it out.
