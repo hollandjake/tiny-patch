@@ -18,13 +18,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 3756 | 51.927μs | 40.059μs |
-| tiny-patch | 6705 | 51.777μs | 39.58μs |
-| JDR | 6705 | 278.322μs | 153.334μs |
-| Fast-JSON-Patch | 6705 | 49.968μs | 35.842μs |
-| rfc6902 | 6705 | 24009.306μs | 12683.131μs |
-| jiff | 10167 | 196.792μs | 135.333μs |
-| JSON8 patch | 15511 | 1.188μs | 2.242μs |
+| tiny-patch (minified) | 3756 | 36.184μs | 28.323μs |
+| tiny-patch | 6705 | 37.621μs | 31.053μs |
+| JDR | 6705 | 190.486μs | 112.869μs |
+| Fast-JSON-Patch | 6705 | 32.75μs | 25.798μs |
+| rfc6902 | 6705 | 15882.094μs | 9375.418μs |
+| jiff | 10167 | 134.146μs | 96.822μs |
+| JSON8 patch | 15511 | 1.138μs | 1.546μs |
 
 ### Stackoverflow
 
@@ -35,13 +35,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 2042 | 50.813μs | 40.335μs |
-| tiny-patch | 2262 | 53.104μs | 40.572μs |
-| rfc6902 | 2262 | 8774.248μs | 5269.909μs |
-| JDR | 2297 | 209.641μs | 89.816μs |
-| jiff | 2349 | 140.79μs | 98.373μs |
-| JSON8 patch | 11749 | 3.36μs | 2.527μs |
-| Fast-JSON-Patch | 23622 | 41.084μs | 37.434μs |
+| tiny-patch (minified) | 2042 | 40.348μs | 32.571μs |
+| tiny-patch | 2262 | 43.653μs | 36.756μs |
+| rfc6902 | 2262 | 5981.683μs | 3947.908μs |
+| JDR | 2297 | 130.661μs | 73.801μs |
+| jiff | 2349 | 92.644μs | 72.191μs |
+| JSON8 patch | 11749 | 2.722μs | 2.832μs |
+| Fast-JSON-Patch | 23622 | 29.675μs | 28.528μs |
 
 ### Twitter
 
@@ -52,18 +52,17 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 3885 | 328.72μs | 256.914μs |
-| tiny-patch | 4898 | 322.043μs | 264.751μs |
-| rfc6902 | 4900 | 92483.979μs | 56093.871μs |
-| JDR | 21704 | 1497.508μs | 1085.436μs |
-| Fast-JSON-Patch | 37745 | 313.652μs | 257.113μs |
-| jiff | 51080 | 931.573μs | 666.584μs |
-| JSON8 patch | 88479 | 11.729μs | 10.315μs |
+| tiny-patch (minified) | 3885 | 242.683μs | 181.762μs |
+| tiny-patch | 4898 | 251.232μs | 186.306μs |
+| rfc6902 | 4900 | 65264.332μs | 41558.692μs |
+| JDR | 21704 | 1081.757μs | 783.949μs |
+| Fast-JSON-Patch | 37745 | 231.408μs | 187.104μs |
+| jiff | 51080 | 673.007μs | 466.473μs |
+| JSON8 patch | 88479 | 9.64μs | 8.913μs |
 
 ## Hardware
-- Manufacturer: AMD
-- Brand: EPYC 7763 64-Core Processor
-- Speed: 2.45GHz
+- Manufacturer: Intel
+- Brand: Xeon® 6975P-C
 
 ## Runtimes
 - Node: 24.24.0
