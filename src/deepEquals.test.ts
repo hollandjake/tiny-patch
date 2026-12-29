@@ -170,3 +170,22 @@ describe("deepEqual - readonly support", () => {
         expect(deepEquals(a, b)).toBe(true);
     });
 });
+
+describe("deepEqual - key order", () => {
+    test.each([
+        ["reversed", { a: 1, b: { x: 1, y: 2 }, c: 3 }, { c: 3, b: { y: 2, x: 1 }, a: 1 }, true],
+        ["different from the second key on", { a: 1, b: 2, c: 3 }, { a: 1, c: 3, b: 2 }, true],
+        ["reversed, with a different value", { a: 1, b: 2, c: 3 }, { c: 3, b: 2, a: 0 }, false],
+        ["different last key", { a: 1, b: 2 }, { a: 1, c: 2 }, false],
+        ["different key after the order changes", { a: 1, b: 2, c: 3 }, { b: 2, a: 1, d: 3 }, false],
+    ] as [string, Json, Json, boolean][])("%s", (_, a, b, expected) => {
+        expect(deepEquals(a, b)).toBe(expected);
+        expect(deepEquals(b, a)).toBe(expected);
+    });
+
+    test("an undefined value does not equal a missing key", () => {
+        const a = { a: undefined, b: 1 } as unknown as Json;
+        const b = { b: 1, c: undefined } as unknown as Json;
+        expect(deepEquals(a, b)).toBe(false);
+    });
+});

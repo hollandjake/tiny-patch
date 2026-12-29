@@ -4,6 +4,7 @@ Speed is a goal of this library, so some code is less idiomatic than it could be
 
 - **Cloning:** arrays start from `slice()` (up to 1.7x faster for primitives). `__proto__` is checked inline, because calling `setOwn` for every key was 15-50% slower.
 - **Applying:** leading `test` operations run before the target is copied, because they only read it. A failed test on 1,000 rows was 18x faster. `TestError` copies the value it reports, so it never exposes the caller's own object.
+- **Comparing:** `deepEquals` walks the keys of both objects side by side and only looks a key up once their order differs. It recurses only into objects and arrays, not for each primitive. Together 1.3-1.9x faster on equal documents.
 - **Sorting:** up to 128 entries use insertion sort, which beat the built-in sort by 2-4x at 64 and lost to it from about 200.
 - **Hash order:** arrays are sorted as indices into a `Uint32Array` of hashes (5-10% faster than sorting objects). It has to be unsigned, or large hashes would sort as negative numbers.
 - **Remove operations:** while diffing they carry the removed value, to find moves. They are then replaced by new objects instead of using `delete`, which leaves V8 with slow objects (removing 1,000 keys: `diff` 2x and `JSON.stringify` of the patch 2.3x faster on Node, no change on Bun).
