@@ -89,5 +89,18 @@ for (const count of [5, 100]) {
     });
 }
 
+const manyKeys = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`key${i}`, i]));
+const manyRenames = Object.keys(manyKeys).map((key): Maxi.Op => ({ op: "move", from: `/${key}`, path: `/new_${key}` }));
+bench.add("rename 1000 keys", () => {
+    apply(manyKeys, manyRenames);
+});
+
+const mixedPatch = manyRenames
+    .slice(0, 50)
+    .flatMap((rename, i): Maxi.Op[] => [rename, { op: "add", path: `/added${i}`, value: i }]);
+bench.add("rename 50 of 1000 keys and add 50, preserving order", () => {
+    apply(manyKeys, mixedPatch, { preserveKeyOrder: true });
+});
+
 await bench.run();
 console.table(bench.table());
