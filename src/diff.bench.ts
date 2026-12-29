@@ -81,6 +81,10 @@ const largeArrayScenarios = {
         oldVal: rows,
         newVal: rows.map(({ id, name }) => ({ id, name: id % 5 === 0 ? "edited" : name })),
     },
+    "large array, all edited (parsed)": {
+        oldVal: rows.map((row) => ({ ...row, tags: ["a", "b"], score: row.id * 2 })),
+        newVal: rows.map((row) => ({ ...row, tags: ["a", "b"], score: row.id * 2 + 1 })),
+    },
     "large array, reversed": { oldVal: rows, newVal: [...rows].reverse() },
     "large array, one edit (shared)": { oldVal: rows, newVal: withOneEdit },
     "large array, one edit (parsed)": { oldVal: rows, newVal: structuredClone(withOneEdit) },
