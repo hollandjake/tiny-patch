@@ -13,7 +13,7 @@ function mix(h: number, x: number): number {
 }
 
 function mixString(h: number, s: string): number {
-    for (let i = 0, l = s.length; i < l; i++) h = mix(h, s.charCodeAt(i));
+    for (let i = 0, l = s.length; i < l; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
     return h;
 }
 
@@ -22,10 +22,14 @@ const numAsFloat = new Float64Array(numBuf);
 const numAsInt = new Int32Array(numBuf);
 
 function hashNumber(h: number, val: number): number {
-    numAsFloat[0] = val === 0 ? 0 : val;
-    h = mix(h, NUMBER_TAG);
-    h = mix(h, numAsInt[0] as number);
-    return mix(h, numAsInt[1] as number);
+    numAsFloat[0] = val + 0;
+    h = Math.imul(mix(h, NUMBER_TAG) ^ (numAsInt[0] as number), 0x9e3779b1) ^ (numAsInt[1] as number);
+    return Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+}
+
+function addPair(sum: number, pairHash: number): number {
+    const h = Math.imul(pairHash ^ (pairHash >>> 15), 0x85ebca6b);
+    return (sum + (h ^ (h >>> 13))) | 0;
 }
 
 function hashPrimitive(h: number, val: Json): number {
@@ -63,14 +67,14 @@ function hashRecursive(val: Json, h: number): number {
                     let runningHash = mix(h, ARRAY_TAG);
                     for (let i = 0, l = val.length; i < l; i++)
                         runningHash = hashRecursive(val[i] as Json, runningHash);
-                    return runningHash;
+                    return mix(runningHash, ARRAY_TAG);
                 }
 
-                let acc = 0;
+                let sum = 0;
                 for (const k in val) {
-                    acc ^= hashRecursive((val as JsonObject)[k], mixString(5381, k));
+                    sum = addPair(sum, hashRecursive((val as JsonObject)[k], mixString(5381, k)));
                 }
-                return mix(h, mix(acc, OBJECT_TAG));
+                return mix(h, mix(sum, OBJECT_TAG));
             } catch (e) {
                 if (e instanceof RangeError) return hashIterative(val as JsonArray | JsonObject, h);
                 throw e;
@@ -79,14 +83,7 @@ function hashRecursive(val: Json, h: number): number {
 }
 
 type ArrayFrame = [kind: 0, array: JsonArray, nextIndex: number, runningHash: number];
-type ObjectFrame = [
-    kind: 1,
-    object: JsonObject,
-    keys: string[],
-    nextIndex: number,
-    seed: number,
-    xorAccumulator: number,
-];
+type ObjectFrame = [kind: 1, object: JsonObject, keys: string[], nextIndex: number, seed: number, sum: number];
 type Frame = ArrayFrame | ObjectFrame;
 
 function pushFrame(stack: Frame[], val: JsonArray | JsonObject, seed: number): void {
@@ -99,7 +96,7 @@ function pushFrame(stack: Frame[], val: JsonArray | JsonObject, seed: number): v
 
 function foldIntoParent(parent: Frame, childHash: number): void {
     if (parent[0] === 0) parent[3] = childHash;
-    else parent[5] ^= childHash;
+    else parent[5] = addPair(parent[5], childHash);
 }
 
 function hashIterative(root: JsonArray | JsonObject, seed: number): number {
@@ -120,7 +117,7 @@ function hashIterative(root: JsonArray | JsonObject, seed: number): number {
                 continue;
             }
 
-            const result = frame[3];
+            const result = mix(frame[3], ARRAY_TAG);
             stack.pop();
             if (stack.length === 0) return result;
             foldIntoParent(stack[stack.length - 1] as Frame, result);
@@ -135,7 +132,8 @@ function hashIterative(root: JsonArray | JsonObject, seed: number): number {
             frame[3] = index + 1;
             const value = obj[key] as Json;
             const pairSeed = mixString(5381, key);
-            if (value === null || typeof value !== "object") frame[5] ^= hashPrimitive(pairSeed, value);
+            if (value === null || typeof value !== "object")
+                frame[5] = addPair(frame[5], hashPrimitive(pairSeed, value));
             else pushFrame(stack, value, pairSeed);
             continue;
         }
@@ -169,40 +167,44 @@ export function cachedHash<T>(value: T, ctx: HashContext): number {
     return h;
 }
 
-const INSERTION_SORT_THRESHOLD = 128;
+const INSERTION_SORT_THRESHOLD = 32;
+const MAX_PACKED_LENGTH = 2 ** 21;
 
-function insertionSortIndices(hashes: Uint32Array, n: number, indices: number[]): void {
+function sortPacked(packed: Float64Array): void {
+    const n = packed.length;
+    if (n > INSERTION_SORT_THRESHOLD) {
+        packed.sort();
+        return;
+    }
     for (let i = 1; i < n; i++) {
-        const cur = indices[i] as number;
-        const curHash = hashes[cur] as number;
+        const cur = packed[i] as number;
         let j = i - 1;
-        while (j >= 0 && (hashes[indices[j] as number] as number) > curHash) {
-            indices[j + 1] = indices[j] as number;
+        while (j >= 0 && (packed[j] as number) > cur) {
+            packed[j + 1] = packed[j] as number;
             j--;
         }
-        indices[j + 1] = cur;
+        packed[j + 1] = cur;
     }
 }
 
 export function sortedHashArray<T>(a: readonly T[], ctx: HashContext): HashedValue<T>[] {
     const n = a.length;
-    const hashes = new Uint32Array(n);
-    for (let i = 0; i < n; i++) {
-        hashes[i] = cachedHash(a[i] as T, ctx);
+    if (n > MAX_PACKED_LENGTH) {
+        return a
+            .map((value, index) => ({ value, index, hash: cachedHash(value, ctx) >>> 0 }))
+            .sort((x, y) => x.hash - y.hash);
     }
 
-    const indices: number[] = new Array(n);
-    for (let i = 0; i < n; i++) indices[i] = i;
-    if (n <= INSERTION_SORT_THRESHOLD) {
-        insertionSortIndices(hashes, n, indices);
-    } else {
-        indices.sort((x, y) => (hashes[x] as number) - (hashes[y] as number));
-    }
+    const packed = new Float64Array(n);
+    for (let i = 0; i < n; i++) packed[i] = (cachedHash(a[i] as T, ctx) >>> 0) * MAX_PACKED_LENGTH + i;
+    sortPacked(packed);
 
     const out: HashedValue<T>[] = new Array(n);
     for (let i = 0; i < n; i++) {
-        const idx = indices[i] as number;
-        out[i] = { value: a[idx] as T, index: idx, hash: hashes[idx] as number };
+        const entry = packed[i] as number;
+        const hash = Math.floor(entry / MAX_PACKED_LENGTH);
+        const index = entry - hash * MAX_PACKED_LENGTH;
+        out[i] = { value: a[index] as T, index, hash };
     }
     return out;
 }

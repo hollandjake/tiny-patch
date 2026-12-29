@@ -5,10 +5,11 @@ Speed is a goal of this library, so some code is less idiomatic than it could be
 - **Cloning:** arrays start from `slice()` (up to 1.7x faster for primitives). `__proto__` is checked inline, because calling `setOwn` for every key was 15-50% slower.
 - **Applying:** leading `test` operations run before the target is copied, because they only read it. A failed test on 1,000 rows was 18x faster. `TestError` copies the value it reports, so it never exposes the caller's own object.
 - **Comparing:** `deepEquals` walks the keys of both objects side by side and only looks a key up once their order differs. It recurses only into objects and arrays, not for each primitive. Together 1.3-1.9x faster on equal documents.
-- **Sorting:** up to 128 entries use insertion sort, which beat the built-in sort by 2-4x at 64 and lost to it from about 200.
-- **Hash order:** arrays are sorted as indices into a `Uint32Array` of hashes (5-10% faster than sorting objects). It has to be unsigned, or large hashes would sort as negative numbers.
+- **Hash order:** each hash and its index are packed into one number and sorted in a `Float64Array`, without a comparison function (1,000 entries: 4x faster on Node, 6x on Bun). The hash has to be unsigned, or large hashes would sort as negative numbers. The index gets 21 bits, so longer arrays sort objects instead.
+- **Sorting:** up to 32 entries use insertion sort, because calling the built-in sort costs about as much as sorting them.
 - **Remove operations:** while diffing they carry the removed value, to find moves. They are then replaced by new objects instead of using `delete`, which leaves V8 with slow objects (removing 1,000 keys: `diff` 2x and `JSON.stringify` of the patch 2.3x faster on Node, no change on Bun).
-- **Numbers:** hashed from their two 32-bit halves through a shared buffer (9x faster than hashing their text). `-0` is stored as `0`, because the two are equal.
+- **Numbers:** hashed from their two 32-bit halves through a shared buffer (9x faster than hashing their text). Adding `0` turns `-0` into `0`, because the two are equal. A shortcut for integers made fractions 1.4x slower on Bun.
+- **Strings:** the mixing step is written out in the loop, because calling `mix` for every character made `diff` 25-30% slower without a JIT.
 - **Pointers:** segments are scanned once for `~` and `/` before escaping (2x faster for short keys), and `replaceAll` with a string beat a regex by 25-30%.
 - **Early exits:** `deepEquals` and `diff` return at once for the same reference, and `diff` compares two arrays before hashing them, because most nested arrays in real documents are unchanged. Object members are checked before their path is built.
 - **Copy sources:** `diff` gathers and hashes unchanged values only when an object gains a key (about 3x faster for parsed documents that gain none). Values already recorded from arrays go after them, so the source does not depend on when this happens.

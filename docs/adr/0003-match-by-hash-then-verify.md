@@ -4,8 +4,9 @@
 
 ## Consequences
 
-- Equal values must hash the same, so object keys are combined with XOR, which ignores their order. Unequal values may share a hash.
-- Collisions are common for small, similar objects: `{x:1,y:1}` and `{x:2,y:2}` share a hash. Code here must not treat them as too rare to matter.
+- Equal values must hash the same, so the hashes of an object's members are added up, which ignores their order. Unequal values may share a hash.
+- Each member is scrambled before it is added. Without that, `{x:1,y:1}` and `{x:2,y:2}` shared a hash, and removing 5 of 200 similar comments took 3,932 bytes instead of 147. Arrays also hash where they end, or `[[1,2]]` would match `[[1],2]`.
+- Collisions still happen, mostly between short strings (`"b6"` and `"dp"`), so code here must not treat them as too rare to matter.
 - The added differences can end up between two operations that would otherwise be merged into one, such as a `remove` and an `add`. They are only merged when the first is still the last operation in the patch.
 - The default hash never guesses an identity from fields such as `id`. Callers opt in with `DiffOptions.hash`.
 - Hashes are cached by reference for one `diff` call only. Keeping them longer would return stale hashes for values that the caller changed in between.
