@@ -440,21 +440,8 @@ function transformArray(
     }
 
     let positions: PositionTree | undefined;
-    const locate = (oldIndex: number, plannedIndex: number): number => {
-        if (applied.length <= REPLAY_LIMIT) return currentIndex(oldIndex, applied);
-        positions ??= new PositionTree(oldJson.length, planned);
-        return positions.currentIndex(oldIndex, plannedIndex);
-    };
-
+    let copies: CopyIndex | undefined;
     let copyLookups = 0;
-    let appliedByHash: FirstByHash | undefined;
-    let unchangedByHash: FirstByHash | undefined;
-    const findCopy = (hash: number): HashedChange | undefined => {
-        if (copyLookups++ < COPY_SCAN_LIMIT) return findCopyInArray(hash, applied, arrUnchanged);
-        appliedByHash ??= new FirstByHash(applied);
-        unchangedByHash ??= new FirstByHash(arrUnchanged);
-        return appliedByHash.find(hash) ?? unchangedByHash.find(hash);
-    };
 
     for (let m = 0, l = planned.length; m < l; m++) {
         const current = planned[m];
@@ -484,7 +471,10 @@ function transformArray(
                     break;
                 }
 
-                const copyMatch = findCopy(hash);
+                const copyMatch =
+                    copyLookups++ < COPY_SCAN_LIMIT
+                        ? findCopyInArray(hash, applied, arrUnchanged)
+                        : (copies ??= new CopyIndex(applied, arrUnchanged)).find(hash);
                 if (copyMatch !== undefined) {
                     arrtmp.push({ op: "copy", from: `${path}/${copyMatch.index}`, path: newPath });
                     if (!deepEquals(copyMatch.value, value)) {
@@ -497,7 +487,10 @@ function transformArray(
                 break;
             }
             case "remove": {
-                let index = locate(current.index, m);
+                let index =
+                    applied.length <= REPLAY_LIMIT
+                        ? currentIndex(current.index, applied)
+                        : (positions ??= new PositionTree(oldJson.length, planned)).currentIndex(current.index, m);
 
                 if (
                     prev?.op === "move" &&
@@ -516,7 +509,10 @@ function transformArray(
             }
             case "move": {
                 const { value, valueOld, index, hash } = current;
-                const from = locate(current.from, m);
+                const from =
+                    applied.length <= REPLAY_LIMIT
+                        ? currentIndex(current.from, applied)
+                        : (positions ??= new PositionTree(oldJson.length, planned)).currentIndex(current.from, m);
                 const newPath = `${path}/${index}`;
                 const isEqual = deepEquals(valueOld, value);
 
@@ -644,6 +640,20 @@ class FirstByHash {
             if ("hash" in op && !this.map.has(op.hash)) this.map.set(op.hash, op);
         }
         return this.map.get(hash);
+    }
+}
+
+class CopyIndex {
+    private readonly applied: FirstByHash;
+    private readonly unchanged: FirstByHash;
+
+    constructor(applied: AppliedOp[], arrUnchanged: HashedChange[]) {
+        this.applied = new FirstByHash(applied);
+        this.unchanged = new FirstByHash(arrUnchanged);
+    }
+
+    find(hash: number): HashedChange | undefined {
+        return this.applied.find(hash) ?? this.unchanged.find(hash);
     }
 }
 
