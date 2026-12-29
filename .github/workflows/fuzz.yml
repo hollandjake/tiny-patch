@@ -1,0 +1,55 @@
+on:
+  schedule:
+    - cron: '23 4 1 * *'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: How long to run each test, in seconds
+        default: '600'
+
+name: fuzz
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [apply, diff, values]
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: 'package.json'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Fuzz
+        id: fuzz
+        continue-on-error: true
+        shell: bash
+        env:
+          AREA: ${{ matrix.area }}
+          FUZZ_SECONDS: ${{ inputs.seconds || '600' }}
+          FUZZ_REPORTS: ${{ runner.temp }}/reports
+        run: |
+          mkdir -p "$FUZZ_REPORTS"
+          timeout --kill-after=30 90m bun test "./fuzz/$AREA.fuzz.ts" 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
+
+      - name: Report failures as issues
+        if: ${{ steps.fuzz.outcome == 'failure' }}
+        env:
+          AREA: ${{ matrix.area }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun fuzz/report.ts "$AREA" "$RUNNER_TEMP/reports" "$RUNNER_TEMP/fuzz.log"

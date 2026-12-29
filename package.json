@@ -44,6 +44,7 @@
         "build": "bun build.js",
         "check": "bun lint --no-inline-config --max-warnings=0 && bun fmt --check",
         "check:fix": "bun lint --no-inline-config --fix --max-warnings=0; bun fmt",
+        "fuzz": "bun test ./fuzz/apply.fuzz.ts ./fuzz/diff.fuzz.ts ./fuzz/values.fuzz.ts",
         "test": "bun test",
         "test:coverage": "bun test --coverage",
         "test:watch": "bun test --watch",
@@ -54,6 +55,8 @@
         "@codspeed/tinybench-plugin": "^6.1.1",
         "@types/bun": "^1.5.0",
         "@types/node": "^26.1.1",
+        "fast-check": "^5.0.1",
+        "rfc6902": "^6.0.0",
         "tinybench": "^6.2.6",
         "tsdown": "^0.22.14",
         "typescript": "^7.0.2"
