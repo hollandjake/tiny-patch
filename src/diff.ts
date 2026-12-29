@@ -1,5 +1,5 @@
 import { deepClone } from "./deepClone";
-import { deepEquals } from "./deepEquals";
+import { deepEquals, deepEqualsOnce } from "./deepEquals";
 import type { HashContext, HashFn } from "./hash";
 import { cachedHash, hash, sortedHashArray } from "./hash";
 import { type Maxi, type Mini, minify } from "./patch";
@@ -47,7 +47,7 @@ export function diff(
     newJson: MaybeReadonly<Json | undefined>,
     options?: DiffOptions,
 ): Maxi.Patch | Mini.Patch {
-    const hashCtx: HashContext = { hash: options?.hash ?? hash, cache: new WeakMap() };
+    const hashCtx: HashContext = { hash: options?.hash ?? hash, cache: new WeakMap(), differences: undefined };
 
     const unchanged: Unchanged = {
         paths: [],
@@ -150,7 +150,7 @@ function generateUnchanged(
     path: string,
     hashCtx: HashContext,
 ): void {
-    if (deepEquals(oldJson, newJson)) {
+    if (deepEqualsOnce(oldJson, newJson, hashCtx)) {
         recordUnchanged(unchanged, cachedHash(newJson, hashCtx), path, newJson as MaybeReadonly<Json>);
         return;
     }
@@ -181,6 +181,7 @@ function generateUnchangedObject(
     path: string,
     hashCtx: HashContext,
 ): void {
+    if (path !== "") hashCtx.differences ??= new Map();
     const oldKeys = Object.keys(oldJson);
     for (let i = 0, l = oldKeys.length; i < l; i++) {
         const key = oldKeys[i] as string;
@@ -302,7 +303,7 @@ function generateObjectDiff(
             if (match !== undefined) {
                 const newPath = `${path}/${encodeSegment(newKey)}`;
                 patches.push({ op: "copy", path: newPath, from: match.path });
-                if (!deepEquals(match.value, newVal)) {
+                if (!deepEqualsOnce(match.value, newVal, hashCtx)) {
                     generateDiff(match.value, newVal, unchanged, patches, newPath, hashCtx);
                 }
                 continue;
@@ -385,7 +386,7 @@ function generateArrayDiff(
 
     const shorter = Math.min(oldJson.length, newJson.length);
     let start = 0;
-    while (start < shorter && deepEquals(oldJson[start], newJson[start])) start++;
+    while (start < shorter && deepEqualsOnce(oldJson[start], newJson[start], hashCtx)) start++;
     if (start === oldJson.length && start === newJson.length) return;
 
     if (diffFewChanges(oldJson, newJson, start, unchanged, patches, path, hashCtx)) return;
@@ -414,7 +415,7 @@ function diffFewChanges(
     const oldOffset = growth === 1 ? -1 : 0;
     const newOffset = growth === -1 ? -1 : 0;
     for (let i = start + 1, l = Math.max(oldJson.length, newJson.length); i < l; i++) {
-        if (deepEquals(oldJson[i + oldOffset], newJson[i + newOffset])) continue;
+        if (deepEqualsOnce(oldJson[i + oldOffset], newJson[i + newOffset], hashCtx)) continue;
         const areMostEdited = changed.length > 2 + (i - start) / 4;
         if (growth !== 0 || areMostEdited || changed.length === MAX_EDITED_ELEMENTS) return false;
         changed.push(i);
@@ -422,14 +423,16 @@ function diffFewChanges(
 
     if (growth === 0 && changed.length > 1) {
         for (const index of changed) {
-            for (const other of changed) if (isSameElement(newJson[other], oldJson[index])) return false;
+            for (const other of changed)
+                if (other !== index && isSameElement(newJson[other], oldJson[index])) return false;
         }
     }
 
     for (const index of changed) {
         for (let i = 0, l = newJson.length; i < l; i++) {
+            if (i === index) continue;
             if (growth !== 1 && isSameElement(newJson[i], oldJson[index])) return false;
-            if (growth !== -1 && i !== index && isSameElement(newJson[i], newJson[index])) return false;
+            if (growth !== -1 && isSameElement(newJson[i], newJson[index])) return false;
         }
     }
 
@@ -564,7 +567,7 @@ function transformArray(
                         : (copies ??= new CopyIndex(applied, arrUnchanged)).find(hash);
                 if (copyMatch !== undefined) {
                     arrtmp.push({ op: "copy", from: `${path}/${copyMatch.index}`, path: newPath });
-                    if (!deepEquals(copyMatch.value, value)) {
+                    if (!deepEqualsOnce(copyMatch.value, value, hashCtx)) {
                         generateDiff(copyMatch.value, value, unchanged, arrtmp, newPath, hashCtx);
                     }
                 } else {
@@ -601,7 +604,7 @@ function transformArray(
                         ? currentIndex(current.from, applied)
                         : (positions ??= new PositionTree(oldJson.length, planned)).currentIndex(current.from, m);
                 const newPath = `${path}/${index}`;
-                const isEqual = deepEquals(valueOld, value);
+                const isEqual = deepEqualsOnce(valueOld, value, hashCtx);
 
                 if (index === from) {
                     if (isEqual) {

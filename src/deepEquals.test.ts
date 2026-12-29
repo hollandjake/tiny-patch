@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { deepEquals } from "./deepEquals";
+import { deepEquals, deepEqualsOnce, type Differences } from "./deepEquals";
 import { deepFreeze } from "./deepFreeze";
 import type { DeepReadonly, Json } from "./types";
 
@@ -187,5 +187,35 @@ describe("deepEqual - key order", () => {
         const a = { a: undefined, b: 1 } as unknown as Json;
         const b = { b: 1, c: undefined } as unknown as Json;
         expect(deepEquals(a, b)).toBe(false);
+    });
+});
+
+describe("deepEqualsOnce", () => {
+    test("remembers the different elements on the way to the first difference", () => {
+        const a = [[1], [[1, 2]], [3]];
+        const b = [[1], [[1, 9]], [4]];
+        const found: Differences = {};
+        expect(deepEqualsOnce(a, b, found)).toBe(false);
+        expect([...(found.differences ?? [])]).toEqual([
+            [a[1][0], b[1][0]],
+            [a[1], b[1]],
+        ]);
+    });
+
+    test("does not create a memory for members and primitives", () => {
+        const found: Differences = {};
+        expect(deepEqualsOnce({ a: { b: [1] } }, { a: { b: [2] } }, found)).toBe(false);
+        expect(deepEqualsOnce([1], [1], found)).toBe(true);
+        expect(found.differences).toBeUndefined();
+    });
+
+    test("an object remembered with one partner is still compared with others", () => {
+        const shared = { v: [1] };
+        const found: Differences = {};
+        expect(deepEqualsOnce([shared], [{ v: [2] }], found)).toBe(false);
+        expect(found.differences?.has(shared)).toBe(true);
+        expect(deepEqualsOnce(shared, { v: [1] }, found)).toBe(true);
+        expect(deepEqualsOnce(shared, { v: [3] }, found)).toBe(false);
+        expect(deepEqualsOnce({ v: [1] }, shared, found)).toBe(true);
     });
 });

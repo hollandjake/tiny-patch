@@ -3,10 +3,30 @@ import { hasOwn } from "./utils";
 
 export function deepEquals(a: MaybeReadonly<Json | undefined>, b: MaybeReadonly<Json | undefined>): boolean {
     if (a === undefined || b === undefined) return a === b;
-    return equalRecursive(a, b);
+    return equalRecursive(a, b, undefined);
 }
 
-function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {
+export type Differences = { differences?: Map<unknown, unknown> | undefined };
+
+export function deepEqualsOnce(
+    a: MaybeReadonly<Json | undefined>,
+    b: MaybeReadonly<Json | undefined>,
+    found: Differences,
+): boolean {
+    if (a === undefined || b === undefined) return a === b;
+    if (found.differences !== undefined && found.differences.get(a) === b) return false;
+    return equalRecursive(a, b, found);
+}
+
+function recordDifference(x: unknown, y: unknown, found: Differences | undefined, isElement: boolean): false {
+    if (found !== undefined && typeof x === "object") {
+        if (isElement) found.differences ??= new Map();
+        found.differences?.set(x, y);
+    }
+    return false;
+}
+
+function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>, found: Differences | undefined): boolean {
     if (a === b) return true;
 
     const aType = typeof a;
@@ -23,7 +43,8 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
                     for (let i = 0, l = a.length; i < l; i++) {
                         const x = a[i];
                         const y = b[i];
-                        if (x !== y && (typeof x !== "object" || !equalRecursive(x, y))) return false;
+                        if (x !== y && (typeof x !== "object" || !equalRecursive(x, y, found)))
+                            return recordDifference(x, y, found, true);
                     }
 
                     return true;
@@ -44,7 +65,8 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
                     if (!isSameOrder && !hasOwn(aObject, key)) return false;
                     const x = aObject[key];
                     const y = bObject[key];
-                    if (x !== y && (typeof x !== "object" || !equalRecursive(x, y))) return false;
+                    if (x !== y && (typeof x !== "object" || !equalRecursive(x, y, found)))
+                        return recordDifference(x, y, found, false);
                 }
 
                 return true;
