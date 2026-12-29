@@ -44,7 +44,11 @@ function cloneRecursive<T extends Json>(val: T): T {
         const out: JsonObject = {};
         for (const key in val) {
             const value = val[key];
-            setOwn(out, key, value !== null && typeof value === "object" ? cloneRecursive(value) : value);
+            const cloned = value !== null && typeof value === "object" ? cloneRecursive(value) : value;
+            // The check is inlined because calling setOwn() for every key measured 15-50% slower on
+            // the deepClone benchmarks; only the one key that needs it pays for the call.
+            if (key === "__proto__") setOwn(out, key, cloned);
+            else out[key] = cloned;
         }
         return out as T;
     } catch (e) {
