@@ -2,19 +2,15 @@ import { MissingError, PointerError } from "./error";
 import type { Json } from "./types";
 import { hasOwn } from "./utils";
 
-// Array indices are digits without leading zeros: https://datatracker.ietf.org/doc/html/rfc6901#section-4
-const ARRAY_INDEX = /^(?:0|[1-9]\d*)$/;
-
 export function decodePointer(ptr: string): string[] {
-    if (ptr !== "" && ptr.charCodeAt(0) !== 47 /* '/' */) {
-        throw new PointerError(`Invalid pointer '${ptr}', must be empty or start with '/'`);
-    }
-
     // A single loop instead of split().filter(Boolean).map(decodeSegment) avoids allocating
     // two intermediate arrays on every call - this runs once per patch op applied.
     const parts = ptr.split("/");
+    // Whatever comes before the first "/" - only empty when the pointer is empty or starts with "/"
+    if (parts[0] !== "") throw new PointerError(`Invalid pointer '${ptr}', must be empty or start with '/'`);
+
     const tokens: string[] = [];
-    for (let i = 0, l = parts.length; i < l; i++) {
+    for (let i = 1, l = parts.length; i < l; i++) {
         const part = parts[i] as string;
         if (part) tokens.push(decodeSegment(part));
     }
@@ -95,8 +91,12 @@ export function evaluatePointer(
                 throw new PointerError(`Invalid key '-' for ${parent}`);
             }
         } else if (Array.isArray(parent)) {
-            if (!ARRAY_INDEX.test(key as string)) throw new PointerError(`Invalid key '${key}' for ${parent}`);
+            // Indices are digits without leading zeros (RFC 6901 section 4). Converting to a number and
+            // back rejects every other spelling ("01", "1e0", " 1") without the cost of a regex.
             const arrayKey = Number(key);
+            if (!(arrayKey >= 0) || arrayKey % 1 !== 0 || String(arrayKey) !== key) {
+                throw new PointerError(`Invalid key '${key}' for ${parent}`);
+            }
             if (existCheck && arrayKey >= parent.length) throw new MissingError(tokens);
             value = parent[arrayKey];
         } else {
