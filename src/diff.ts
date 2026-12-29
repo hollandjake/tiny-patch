@@ -292,17 +292,17 @@ function affectsPath(path: string, removedPath: string): boolean {
     );
 }
 
-type ArrOp = "add" | "remove" | "move" | "replace" | "copy";
+type HashedChange = { value: MaybeReadonly<Json>; index: number; hash: number };
 
-interface ArrPatch {
-    op: ArrOp;
-    value?: MaybeReadonly<Json>;
-    valueOld?: MaybeReadonly<Json>;
-    from?: number;
-    index: number;
-    hash?: number;
-    patchIndex?: number;
-}
+type PlannedOp =
+    | ({ op: "add" } & HashedChange)
+    | { op: "remove"; value: MaybeReadonly<Json>; index: number }
+    | ({ op: "move"; from: number; valueOld: MaybeReadonly<Json> } & HashedChange);
+
+type AppliedOp =
+    | ({ op: "insert" | "replace" } & HashedChange)
+    | { op: "remove"; value: MaybeReadonly<Json>; index: number; patchIndex: number }
+    | ({ op: "move"; from: number; patchIndex: number } & HashedChange);
 
 function generateArrayDiff(
     oldJson: MaybeReadonly<JsonArray>,
@@ -337,8 +337,9 @@ function transformArray(
     const xSorted = sortedHashArray(oldJson, hashCtx);
     const ySorted = sortedHashArray(newJson, hashCtx);
 
-    const arrPatch: ArrPatch[] = [];
-    const arrUnchanged: ArrPatch[] = [];
+    const planned: PlannedOp[] = [];
+    const applied: AppliedOp[] = [];
+    const arrUnchanged: HashedChange[] = [];
     const arrtmp: PendingOp[] = [];
     const matched: typeof ySorted = [];
 
@@ -351,11 +352,11 @@ function transformArray(
             const y = ySorted[j];
             if (x !== undefined) {
                 if (x.hash > y.hash) {
-                    arrPatch.push({ op: "add", value: y.value, index: y.index, hash: y.hash });
+                    planned.push({ op: "add", value: y.value, index: y.index, hash: y.hash });
                     j++;
                 } else if (x.hash === y.hash) {
                     matched.push(y);
-                    arrPatch.push({
+                    planned.push({
                         op: "move",
                         value: y.value,
                         valueOld: x.value,
@@ -366,145 +367,109 @@ function transformArray(
                     i++;
                     j++;
                 } else {
-                    arrPatch.push({ op: "remove", index: x.index, value: x.value });
+                    planned.push({ op: "remove", index: x.index, value: x.value });
                     i++;
                 }
             } else {
-                arrPatch.push({ op: "add", value: y.value, index: y.index, hash: y.hash });
+                planned.push({ op: "add", value: y.value, index: y.index, hash: y.hash });
                 j++;
             }
         }
 
         if (i < xSorted.length) {
             const x = xSorted[i];
-            arrPatch.push({ op: "remove", index: x.index, value: x.value });
+            planned.push({ op: "remove", index: x.index, value: x.value });
             i++;
         }
     }
 
-    if (arrPatch.length <= ARR_PATCH_INSERTION_SORT_THRESHOLD) {
-        insertionSortArrPatch(arrPatch);
+    if (planned.length <= PLANNED_OPS_INSERTION_SORT_THRESHOLD) {
+        insertionSortPlannedOps(planned);
     } else {
-        arrPatch.sort(compareArrPatch);
+        planned.sort(comparePlannedOps);
     }
 
-    let m = 0;
-    while (arrPatch[m] !== undefined) {
-        const current = arrPatch[m] as ArrPatch;
+    for (let m = 0, l = planned.length; m < l; m++) {
+        const current = planned[m];
+        const prev = applied[applied.length - 1] as AppliedOp | undefined;
 
         switch (current.op) {
             case "add": {
-                current.index = transformIndex(current, m, arrPatch);
+                const { value, index, hash } = current;
+                const newPath = `${path}/${index}`;
 
-                const prev = arrPatch[m - 1];
-                if (
-                    prev !== undefined &&
-                    prev.op === "remove" &&
-                    prev.index === current.index &&
-                    prev.patchIndex === arrtmp.length - 1
-                ) {
+                if (prev?.op === "remove" && prev.index === index && prev.patchIndex === arrtmp.length - 1) {
+                    applied.pop();
+                    arrtmp.pop();
+                    applied.push({ op: "replace", value, index, hash });
                     if (
                         typeof prev.value === "object" &&
                         prev.value !== null &&
-                        typeof current.value === "object" &&
-                        current.value !== null
+                        typeof value === "object" &&
+                        value !== null
                     ) {
-                        const tmPatch: PendingOp[] = [];
-                        generateDiff(prev.value, current.value, unchanged, tmPatch, `${path}/${prev.index}`, hashCtx);
-                        current.op = "replace";
-                        arrPatch.splice(m - 1, 1);
-                        arrtmp.pop();
-                        arrtmp.push(...tmPatch);
-                        continue;
+                        const nested: PendingOp[] = [];
+                        generateDiff(prev.value, value, unchanged, nested, newPath, hashCtx);
+                        arrtmp.push(...nested);
+                    } else {
+                        arrtmp.push({ op: "replace", value: deepClone<Json>(value), path: newPath });
                     }
-
-                    current.op = "replace";
-                    arrPatch.splice(m - 1, 1);
-                    arrtmp.pop();
-                    arrtmp.push({
-                        op: "replace",
-                        value: deepClone<Json>(current.value as Json),
-                        path: `${path}/${current.index}`,
-                    });
-                    continue;
+                    break;
                 }
 
-                const copyMatch = findCopyInArray(current, m, arrPatch, arrUnchanged);
+                const copyMatch = findCopyInArray(hash, applied, arrUnchanged);
                 if (copyMatch !== undefined) {
-                    current.op = "copy";
-                    current.from = copyMatch.index;
-                    const newPath = `${path}/${current.index}`;
-                    arrtmp.push({ op: "copy", from: `${path}/${current.from}`, path: newPath });
-                    if (!deepEquals(copyMatch.value, current.value as Json)) {
-                        generateDiff(copyMatch.value, current.value as Json, unchanged, arrtmp, newPath, hashCtx);
+                    arrtmp.push({ op: "copy", from: `${path}/${copyMatch.index}`, path: newPath });
+                    if (!deepEquals(copyMatch.value, value)) {
+                        generateDiff(copyMatch.value, value, unchanged, arrtmp, newPath, hashCtx);
                     }
                 } else {
-                    arrtmp.push({
-                        op: "add",
-                        value: deepClone<Json>(current.value as Json),
-                        path: `${path}/${current.index}`,
-                    });
+                    arrtmp.push({ op: "add", value: deepClone<Json>(value), path: newPath });
                 }
+                applied.push({ op: "insert", value, index, hash });
                 break;
             }
             case "remove": {
-                current.index = transformIndex(current, m, arrPatch);
+                let index = currentIndex(current.index, applied);
 
-                const prev = arrPatch[m - 1];
                 if (
-                    prev !== undefined &&
-                    prev.op === "move" &&
-                    prev.from === current.index &&
+                    prev?.op === "move" &&
+                    prev.from === index &&
                     prev.from === prev.index + 1 &&
                     prev.patchIndex === arrtmp.length - 1
                 ) {
-                    current.index = prev.index;
-                    arrPatch.splice(m - 1, 1);
+                    index = prev.index;
+                    applied.pop();
                     arrtmp.pop();
-                    current.patchIndex = arrtmp.length;
-                    arrtmp.push({ op: "remove", path: `${path}/${prev.index}` });
-                    continue;
                 }
 
-                current.patchIndex = arrtmp.length;
-                arrtmp.push({ op: "remove", path: `${path}/${current.index}` });
+                applied.push({ op: "remove", value: current.value, index, patchIndex: arrtmp.length });
+                arrtmp.push({ op: "remove", path: `${path}/${index}` });
                 break;
             }
             case "move": {
-                current.from = transformIndex(current, m, arrPatch);
+                const { value, valueOld, index, hash } = current;
+                const from = currentIndex(current.from, applied);
+                const newPath = `${path}/${index}`;
+                const isEqual = deepEquals(valueOld, value);
 
-                if (current.index === current.from) {
-                    if (deepEquals(current.valueOld as Json, current.value as Json)) {
+                if (index === from) {
+                    if (isEqual) {
                         arrUnchanged.push(current);
-                        arrPatch.splice(m, 1);
-                        continue;
+                    } else {
+                        const nested: PendingOp[] = [];
+                        generateDiff(valueOld, value, unchanged, nested, newPath, hashCtx);
+                        arrtmp.push(...nested);
                     }
-
-                    const tmMove: PendingOp[] = [];
-                    generateDiff(
-                        current.valueOld,
-                        current.value,
-                        unchanged,
-                        tmMove,
-                        `${path}/${current.index}`,
-                        hashCtx,
-                    );
-                    arrPatch.splice(m, 1);
-                    arrtmp.push(...tmMove);
-                    continue;
+                    break;
                 }
 
-                const newPath = `${path}/${current.index}`;
-                current.patchIndex = arrtmp.length;
-                arrtmp.push({ op: "move", from: `${path}/${current.from}`, path: newPath });
-                if (!deepEquals(current.valueOld as Json, current.value as Json)) {
-                    generateDiff(current.valueOld, current.value, unchanged, arrtmp, newPath, hashCtx);
-                }
+                applied.push({ op: "move", value, index, hash, from, patchIndex: arrtmp.length });
+                arrtmp.push({ op: "move", from: `${path}/${from}`, path: newPath });
+                if (!isEqual) generateDiff(valueOld, value, unchanged, arrtmp, newPath, hashCtx);
                 break;
             }
         }
-
-        m++;
     }
 
     for (const y of matched) recordUnchanged(unchanged, y.hash, `${path}/${y.index}`, y.value as Json);
@@ -512,97 +477,55 @@ function transformArray(
     return arrtmp;
 }
 
-function transformIndex(element: ArrPatch, m: number, array: ArrPatch[]): number {
-    let finalIndex: number;
+function currentIndex(oldIndex: number, applied: AppliedOp[]): number {
+    let index = oldIndex;
 
-    switch (element.op as "add" | "remove" | "move") {
-        case "add":
-            return element.index;
-        case "remove":
-            finalIndex = element.index;
-            break;
-        case "move":
-            finalIndex = element.from as number;
-            break;
-    }
-
-    for (let i = 0; i < m; i++) {
-        const other = array[i];
+    for (let i = 0, l = applied.length; i < l; i++) {
+        const other = applied[i];
         switch (other.op) {
+            case "insert":
+                index++;
+                break;
             case "remove":
-                if (finalIndex > other.index) finalIndex--;
+                if (index > other.index) index--;
                 break;
-            case "add":
-            case "copy":
-                finalIndex++;
+            case "move":
+                if (index < other.from) index++;
                 break;
-            case "replace":
-                break;
-            case "move": {
-                const from = other.from as number;
-                const min = Math.min(from, other.index);
-                const max = Math.max(from, other.index);
-                if (finalIndex >= min && finalIndex <= max) {
-                    finalIndex++;
-                }
-                break;
-            }
         }
     }
 
-    return finalIndex;
+    return index;
 }
 
-type SortableArrOp = "add" | "remove" | "move";
+const PLANNED_OP_ORDER = { move: 0, remove: 1, add: 2 };
 
-function operationValue(op: SortableArrOp): number {
-    switch (op) {
-        case "move":
-            return 0;
-        case "remove":
-            return 1;
-        case "add":
-            return 2;
-    }
+function comparePlannedOps(a: PlannedOp, b: PlannedOp): number {
+    return a.index - b.index || PLANNED_OP_ORDER[a.op] - PLANNED_OP_ORDER[b.op];
 }
 
-function compareArrPatch(a: ArrPatch, b: ArrPatch): number {
-    if (a.index === b.index) {
-        return operationValue(a.op as SortableArrOp) > operationValue(b.op as SortableArrOp) ? 1 : -1;
-    }
-    return a.index - b.index;
-}
+const PLANNED_OPS_INSERTION_SORT_THRESHOLD = 128;
 
-const ARR_PATCH_INSERTION_SORT_THRESHOLD = 128;
-
-function insertionSortArrPatch(arr: ArrPatch[]): void {
-    for (let i = 1, l = arr.length; i < l; i++) {
-        const cur = arr[i] as ArrPatch;
+function insertionSortPlannedOps(ops: PlannedOp[]): void {
+    for (let i = 1, l = ops.length; i < l; i++) {
+        const cur = ops[i];
         let j = i - 1;
-        while (j >= 0 && compareArrPatch(arr[j] as ArrPatch, cur) > 0) {
-            arr[j + 1] = arr[j] as ArrPatch;
+        while (j >= 0 && comparePlannedOps(ops[j], cur) > 0) {
+            ops[j + 1] = ops[j];
             j--;
         }
-        arr[j + 1] = cur;
+        ops[j + 1] = cur;
     }
 }
 
-type ArrCopyMatch = { index: number; value: MaybeReadonly<Json> };
-
-function findCopyInArray(
-    element: ArrPatch,
-    m: number,
-    array: ArrPatch[],
-    arrUnchanged: ArrPatch[],
-): ArrCopyMatch | undefined {
-    for (let i = 0; i < m; i++) {
-        const other = array[i] as ArrPatch;
-        if (element.hash === other.hash) return { index: other.index, value: other.value as MaybeReadonly<Json> };
+function findCopyInArray(hash: number, applied: AppliedOp[], arrUnchanged: HashedChange[]): HashedChange | undefined {
+    for (let i = 0, l = applied.length; i < l; i++) {
+        const other = applied[i];
+        if (other.op !== "remove" && other.hash === hash) return other;
     }
 
     for (let i = 0, l = arrUnchanged.length; i < l; i++) {
-        const u = arrUnchanged[i] as ArrPatch;
-        if (element.hash === u.hash) return { index: u.index, value: u.value as MaybeReadonly<Json> };
+        if (arrUnchanged[i].hash === hash) return arrUnchanged[i];
     }
 
     return undefined;

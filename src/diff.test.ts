@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { deepEquals } from "./deepEquals";
 import { deepFreeze } from "./deepFreeze";
-import { diff } from "./diff";
+import { diff, type DiffOptions } from "./diff";
 import { hash } from "./hash";
 import type { Json, JsonArray, JsonObject } from "./types";
 
@@ -309,6 +309,35 @@ describe("diff - array move with a real hash collision", () => {
         const patch = diff(a, b);
         expect(apply(a, patch)).toEqual(b);
         expect(patch.length).toBeGreaterThan(0);
+    });
+});
+
+describe("diff - array positions settle from the start", () => {
+    function* arraysUpTo(length: number, values: Json[]): Generator<Json[]> {
+        yield [];
+        if (length === 0) return;
+        for (const rest of arraysUpTo(length - 1, values)) for (const value of values) yield [value, ...rest];
+    }
+
+    test.for([
+        ["different hashes", {}],
+        ["one hash for everything", { hash: () => 1 }],
+        ["two hashes for three values", { hash: (val: Json) => (val === "a" ? 1 : 2) }],
+    ] as [string, DiffOptions][])("for every pair of short arrays, with %s", ([, options]) => {
+        const arrays = [...arraysUpTo(4, ["a", "b", "c"])];
+
+        for (const a of arrays) {
+            for (const b of arrays) {
+                const patch = diff(a, b, options);
+                if (!deepEquals(apply(a, patch), b)) throw new Error(`${JSON.stringify([a, b])} does not round-trip`);
+
+                for (const op of patch) {
+                    if (op.op === "move" && Number(op.from.slice(1)) <= Number(op.path.slice(1))) {
+                        throw new Error(`${JSON.stringify([a, b])} moves an element that was already in place`);
+                    }
+                }
+            }
+        }
     });
 });
 
