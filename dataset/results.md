@@ -18,13 +18,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 3756 | 40.572μs |
-| tiny-patch | 6705 | 46.983μs |
-| JDR | 6705 | 77.279μs |
-| Fast-JSON-Patch | 6705 | 15.833μs |
-| rfc6902 | 6705 | 4578.189μs |
-| jiff | 10167 | 60.194μs |
-| JSON8 patch | 15511 | 1.584μs |
+| tiny-patch (minified) | 3756 | 56.45μs |
+| tiny-patch | 6705 | 63.899μs |
+| JDR | 6705 | 114.494μs |
+| Fast-JSON-Patch | 6705 | 25.336μs |
+| rfc6902 | 6705 | 7066.635μs |
+| jiff | 10167 | 89.202μs |
+| JSON8 patch | 15511 | 2.231μs |
 
 ### Stackoverflow
 
@@ -35,13 +35,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| tiny-patch (minified) | 2077 | 22.7μs |
-| rfc6902 | 2262 | 1842.296μs |
-| tiny-patch | 2297 | 26.112μs |
-| JDR | 2297 | 51.617μs |
-| jiff | 2349 | 43.406μs |
-| JSON8 patch | 11749 | 3.815μs |
-| Fast-JSON-Patch | 23622 | 19.584μs |
+| tiny-patch (minified) | 2077 | 30.074μs |
+| rfc6902 | 2262 | 2884.193μs |
+| tiny-patch | 2297 | 34.046μs |
+| JDR | 2297 | 65.08μs |
+| jiff | 2349 | 55.606μs |
+| JSON8 patch | 11749 | 3.966μs |
+| Fast-JSON-Patch | 23622 | 24.03μs |
 
 ### Twitter
 
@@ -52,15 +52,15 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg |
 | ------- | ---------------------- | ------------------ |
-| rfc6902 | 4900 | 19419.192μs |
-| tiny-patch (minified) | 17276 | 198.158μs |
-| JDR | 21704 | 488.112μs |
-| tiny-patch | 21714 | 210.922μs |
-| Fast-JSON-Patch | 37745 | 122.358μs |
-| jiff | 51080 | 238.958μs |
-| JSON8 patch | 88479 | 7.64μs |
+| rfc6902 | 4900 | 30658.471μs |
+| tiny-patch (minified) | 17276 | 299.707μs |
+| JDR | 21704 | 733.851μs |
+| tiny-patch | 21714 | 308.106μs |
+| Fast-JSON-Patch | 37745 | 167.928μs |
+| jiff | 51080 | 454.173μs |
+| JSON8 patch | 88479 | 11.059μs |
 
 ## Hardware
-- Manufacturer: Apple
-- Brand: M4 Pro
-- Speed: 2.4GHz
+- Manufacturer: AMD
+- Brand: EPYC 9V45 96-Core Processor
+- Speed: 0GHz
