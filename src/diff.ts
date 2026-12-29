@@ -742,11 +742,7 @@ function findCopyInArray(
 }
 
 type PendingOp =
-    | Maxi.AddOp
-    | (Maxi.RemoveOp & { value?: MaybeReadonly<Json> })
-    | Maxi.ReplaceOp
-    | Maxi.MoveOp
-    | Maxi.CopyOp;
+    Maxi.AddOp | (Maxi.RemoveOp & { value?: MaybeReadonly<Json> }) | Maxi.ReplaceOp | Maxi.MoveOp | Maxi.CopyOp;
 
 // Paths where the old and new documents agree, used to detect copies: parallel arrays (path,
 // hash, value) rather than an array of "path=hash" strings, so a lookup is a plain number

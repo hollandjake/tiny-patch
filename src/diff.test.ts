@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { deepEquals } from "./deepEquals";
 import { deepFreeze } from "./deepFreeze";
@@ -70,7 +70,7 @@ describe("diff", () => {
         ],
         [[objA], [objA, objA]],
         [metaA, metaB],
-    ] as [Json, Json][])("(%s, %s)", ([a, b], { expect }) => {
+    ] as [Json, Json][])("(%s, %s)", ([a, b]) => {
         const patch = diff(a, b);
         expect(apply(a, patch)).toEqual(b);
     });
@@ -133,7 +133,7 @@ describe("diff - array sorting scale", () => {
 describe("diff - deep recursion safety", () => {
     // The exact depth at which the recursive-to-iterative fallback engages depends on how much
     // call stack is already in use by the surrounding runtime (varies noticeably between running
-    // this directly and running under vitest's own wrapper/transform layers, and even between
+    // this directly and running under a test runner's own wrapper/transform layers, and even between
     // separate test runs in the same process) - so these assertions deliberately avoid depending
     // on *where* the fallback kicks in, and only check the guarantees that must hold regardless:
     // no crash, a correct round-trip, a bounded (not one-op-per-level) patch, and an unaffected
@@ -261,7 +261,7 @@ describe("diff - deep recursion safety", () => {
         // so this tries a descending list of candidates and uses the first `diff()` call that
         // completes without crashing, rather than depending on one fixed number.
         //
-        // Verifying the round-trip with vitest's own `expect(...).toEqual(...)` is NOT safe here:
+        // Verifying the round-trip with the test runner's own `expect(...).toEqual(...)` is NOT safe here:
         // its deep-comparison logic isn't stack-safe the way this library's own deepEqual is, and
         // will itself throw "Maximum call stack size exceeded" trying to compare two structures
         // this deep - a real, confirmed failure mode of the assertion library, not of apply().
@@ -290,7 +290,7 @@ describe("diff - deep recursion safety", () => {
         }
 
         expect(patch).toBeDefined();
-        // biome-ignore lint/style/noNonNullAssertion: guaranteed set alongside patch above
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- guaranteed set alongside patch above
         const result = apply(a!, patch as never);
         expect(deepEquals(result, b)).toBe(true);
     });

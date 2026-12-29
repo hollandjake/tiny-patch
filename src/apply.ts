@@ -91,7 +91,7 @@ function addAt(
         // The tokens.length === 0 check above is the only way key could be undefined here (every
         // caller passes evaluatePointer()'s own output, which only ever leaves key undefined when
         // tokens.length is 0 too) - so key is always defined at this point.
-        // biome-ignore lint/style/noNonNullAssertion: We expect it to error here
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- We expect it to error here
         obj![key as keyof typeof obj] = value as never;
     }
 
@@ -147,7 +147,7 @@ function replace(target: Json | undefined, path: string, value: Json): Json | un
 
     // The tokens.length === 0 check above guarantees key is defined here (evaluatePointer only
     // ever leaves it undefined when tokens.length is 0 too).
-    // biome-ignore lint/style/noNonNullAssertion: We expect it to error here
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- We expect it to error here
     obj![key as keyof typeof obj] = value as never;
 
     return target;
@@ -185,7 +185,7 @@ function move(target: Json | undefined, from: string, to: string, preserveKeyOrd
             // fromParent is nested: splice the rebuilt object back into its own parent's slot instead
             // of returning it as if it were the whole document, which would orphan it from the tree
             const [grandParent, grandKey] = evaluatePointer(fromTokens.slice(0, -1), target);
-            // biome-ignore lint/style/noNonNullAssertion: grandParent must exist, we already walked this path above
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- grandParent must exist, we already walked this path above
             grandParent![grandKey as keyof typeof grandParent] = renamed as never;
             return target;
         }

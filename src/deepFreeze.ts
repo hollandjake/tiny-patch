@@ -16,7 +16,7 @@ export function deepFreeze<T>(o: T): DeepReadonly<T> {
     const seen = new Set<object>();
 
     while (stack.length > 0) {
-        // biome-ignore lint/style/noNonNullAssertion: while loop assertion
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- while loop assertion
         const current = stack.pop()!;
         if (seen.has(current)) continue;
 

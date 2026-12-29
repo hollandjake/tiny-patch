@@ -1,4 +1,5 @@
-import { bench, describe } from "vitest";
+import { withCodSpeed } from "@codspeed/tinybench-plugin";
+import { Bench } from "tinybench";
 import { apply } from "./apply";
 import type { Maxi } from "./patch";
 import type { Json } from "./types";
@@ -54,10 +55,13 @@ const actions = {
     },
 } satisfies Record<string, { base: Json; op: Maxi.Op; expected: Json }>;
 
-describe("apply", () => {
-    Object.entries(actions).forEach(([action, { base, op }]) => {
-        bench(action, () => {
-            apply(base, [op]);
-        });
+const bench = withCodSpeed(new Bench({ name: "apply" }));
+
+Object.entries(actions).forEach(([action, { base, op }]) => {
+    bench.add(action, () => {
+        apply(base, [op]);
     });
 });
+
+await bench.run();
+console.table(bench.table());

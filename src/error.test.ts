@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { InvalidOperationError, MissingError, PointerError, TestError } from "./error";
 
 describe("PointerError", () => {

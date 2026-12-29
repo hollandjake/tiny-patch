@@ -95,7 +95,7 @@ function cloneIterative<T extends Json>(val: T): T {
     const root = pushFrame(stack, val as JsonObject | JsonArray);
 
     while (stack.length > 0) {
-        // biome-ignore lint/style/noNonNullAssertion: stack is non-empty per the loop condition
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- stack is non-empty per the loop condition
         const current = stack[stack.length - 1]!;
         const keys = current[2];
         const index = current[3];
@@ -121,7 +121,7 @@ function cloneIterative<T extends Json>(val: T): T {
                 continue;
             }
 
-            // biome-ignore lint/style/noNonNullAssertion: index is bounded by keys.length above
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- index is bounded by keys.length above
             const key = keys[index]!;
             current[3]++;
 

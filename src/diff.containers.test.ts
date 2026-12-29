@@ -1,4 +1,4 @@
-import { describe, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { diff } from "./diff";
 import type { Json } from "./types";
@@ -27,7 +27,7 @@ describe("diff between an array and an object", () => {
         // A value inside the replaced container also appears elsewhere
         [{ a: [{ big: [1, 2, 3] }] }, { a: { 0: { big: [1, 2, 3] } }, b: { big: [1, 2, 3] } }],
         [{ a: { 0: { big: [1, 2, 3] } } }, { a: [{ big: [1, 2, 3] }], b: { big: [1, 2, 3] } }],
-    ] as [Json, Json][])("%j -> %j round-trips", ([oldJson, newJson], { expect }) => {
+    ] as [Json, Json][])("%j -> %j round-trips", ([oldJson, newJson]) => {
         for (const transform of ["maximize", "minify"] as const) {
             const result = apply(oldJson, diff(oldJson, newJson, { transform } as { transform: "maximize" }));
             expect(result).toEqual(newJson);
@@ -36,7 +36,7 @@ describe("diff between an array and an object", () => {
         }
     });
 
-    test("produces a single replace of the container", ({ expect }) => {
+    test("produces a single replace of the container", () => {
         expect(diff([1, 2], { a: 1 })).toEqual([{ op: "replace", path: "", value: { a: 1 } }]);
         expect(diff({ a: { x: 1 }, b: 1 }, { a: [1], b: 1 })).toEqual([{ op: "replace", path: "/a", value: [1] }]);
     });
@@ -65,7 +65,7 @@ describe("diff of containers inside arrays", () => {
             { a: [], b: [{ k: 1 }] },
             { a: [], b: [{}, {}], c: 1 },
         ],
-    ] as [Json, Json][])("%j -> %j round-trips", ([oldJson, newJson], { expect }) => {
+    ] as [Json, Json][])("%j -> %j round-trips", ([oldJson, newJson]) => {
         expect(apply(oldJson, diff(oldJson, newJson))).toEqual(newJson);
     });
 });

@@ -1,4 +1,4 @@
-import { describe, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { MissingError, PointerError } from "./error";
 import type { Op } from "./patch";
@@ -6,7 +6,7 @@ import { decodePointer } from "./pointer";
 import type { Json } from "./types";
 
 describe("Invalid pointers", () => {
-    test.for(["foo", "foo/bar", " /foo", "#/foo"])("%j must start with '/'", (path, { expect }) => {
+    test.for(["foo", "foo/bar", " /foo", "#/foo"])("%j must start with '/'", (path) => {
         expect(() => decodePointer(path)).toThrow(PointerError);
         for (const op of [
             ["+", path, 2],
@@ -22,7 +22,7 @@ describe("Invalid pointers", () => {
         }
     });
 
-    test.for(["", "/"])("%j is still the root", (path, { expect }) => {
+    test.for(["", "/"])("%j is still the root", (path) => {
         expect(apply({ foo: 1 }, [["~", path, { bar: 2 }]])).toEqual({ bar: 2 });
     });
 });
@@ -30,7 +30,7 @@ describe("Invalid pointers", () => {
 describe("Array indices", () => {
     test.for(["-1", "-0", "01", "00", "1e0", "1.5", "0x1", " 1", "+1", "foo", "Infinity"])(
         "malformed index %j is rejected by every operation",
-        (index, { expect }) => {
+        (index) => {
             const path = `/${index}`;
             for (const op of [
                 ["+", path, "x"],
@@ -47,7 +47,7 @@ describe("Array indices", () => {
         },
     );
 
-    test("a malformed index in the middle of a path is rejected", ({ expect }) => {
+    test("a malformed index in the middle of a path is rejected", () => {
         expect(() => apply([{ a: 1 }, { a: 2 }], [["~", "/01/a", 3]])).toThrow(PointerError);
     });
 
@@ -59,7 +59,7 @@ describe("Array indices", () => {
         ["copy", ["^", "/0", "/3"]],
         // The value is removed first, which leaves a single element
         ["move", [">", "/0", "/2"]],
-    ] as [string, Op][])("out-of-bounds %s is rejected", ([, op], { expect }) => {
+    ] as [string, Op][])("out-of-bounds %s is rejected", ([, op]) => {
         expect(() => apply([1, 2], [op])).toThrow(MissingError);
     });
 
@@ -71,11 +71,11 @@ describe("Array indices", () => {
         ["remove with -", ["-", "/-"], [1]],
         ["move to the end", [">", "/0", "/1"], [2, 1]],
         ["move with -", [">", "/0", "/-"], [2, 1]],
-    ] as [string, Op, Json][])("%s still works", ([, op, expected], { expect }) => {
+    ] as [string, Op, Json][])("%s still works", ([, op, expected]) => {
         expect(apply([1, 2], [op])).toEqual(expected);
     });
 
-    test("index-like keys on objects are unaffected", ({ expect }) => {
+    test("index-like keys on objects are unaffected", () => {
         const patch: Op[] = [
             ["+", "/01", "a"],
             ["+", "/-1", "b"],
@@ -85,12 +85,12 @@ describe("Array indices", () => {
 });
 
 describe("replace requires an existing target", () => {
-    test("a missing object member is rejected", ({ expect }) => {
+    test("a missing object member is rejected", () => {
         expect(() => apply({ a: 1 }, [["~", "/b", 2]])).toThrow(MissingError);
         expect(() => apply({ a: {} }, [["~", "/a/b", 2]])).toThrow(MissingError);
     });
 
-    test("falsy values can still be replaced", ({ expect }) => {
+    test("falsy values can still be replaced", () => {
         for (const value of [null, 0, "", false]) {
             expect(apply({ a: value }, [["~", "/a", 1]])).toEqual({ a: 1 });
             expect(apply([value], [["~", "/0", 1]])).toEqual([1]);

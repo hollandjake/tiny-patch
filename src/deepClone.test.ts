@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import { deepClone } from "./deepClone";
 import { deepFreeze } from "./deepFreeze";
 import type { DeepReadonly, Json } from "./types";
@@ -9,7 +9,7 @@ function expectSameKeyOrder(source: Json, clone: Json, path = "$"): void {
     const stack: Array<{ source: Json; clone: Json; path: string }> = [{ source, clone, path }];
 
     while (stack.length > 0) {
-        // biome-ignore lint/style/noNonNullAssertion: its a test
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- its a test
         const { source: currentSource, clone: currentClone, path: currentPath } = stack.pop()!;
 
         if (currentSource === null || typeof currentSource !== "object") continue;

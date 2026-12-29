@@ -1,6 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { deepEquals } from "./deepEquals";
-import { cachedHash, type HashContext, hash, sortedHashArray } from "./hash";
+import { cachedHash, hash, type HashContext, sortedHashArray } from "./hash";
 import type { Json } from "./types";
 
 describe("hash", () => {
@@ -12,7 +12,7 @@ describe("hash", () => {
         ["negative zero", -0],
         ["positive number", 42],
         ["negative number", -42],
-        // biome-ignore lint/suspicious/noApproximativeNumericConstant: an arbitrary fractional test value, not meant to approximate Math.PI
+        // eslint-disable-next-line oxc/approx-constant -- an arbitrary fractional test value, not meant to approximate Math.PI
         ["fractional number", 3.14159],
         ["NaN", NaN],
         ["Infinity", Infinity],

@@ -156,7 +156,7 @@ function hashIterative(root: JsonArray | JsonObject, seed: number): number {
     pushFrame(stack, root, seed);
 
     while (true) {
-        // biome-ignore lint/style/noNonNullAssertion: stack is non-empty per the loop invariant
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- stack is non-empty per the loop invariant
         const frame = stack[stack.length - 1]!;
 
         if (frame[0] === 0) {

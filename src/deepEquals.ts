@@ -70,7 +70,7 @@ function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
     const stack: [MaybeReadonly<Json>, MaybeReadonly<Json>][] = [[a, b]];
 
     while (stack.length > 0) {
-        // biome-ignore lint/style/noNonNullAssertion: ignore
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- ignore
         const [x, y] = stack.pop()!;
         if (x === y) continue;
 
