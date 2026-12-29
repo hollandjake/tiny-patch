@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.1](https://github.com/hollandjake/tiny-patch/compare/v1.2.0...v1.2.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* prevent prototype pollution when applying patches ([b7bb82e](https://github.com/hollandjake/tiny-patch/commit/b7bb82e91f81a0ed5b439599dea45c7d00e23232))
+
+
+### Performance Improvements
+
+* inline the __proto__ check when cloning objects ([94d4270](https://github.com/hollandjake/tiny-patch/commit/94d4270648cd53cb3de19bea7437e23f45d798ce))
+
 ## [1.2.0](https://github.com/hollandjake/tiny-patch/compare/v1.1.0...v1.2.0) (2026-07-25)
 
 
