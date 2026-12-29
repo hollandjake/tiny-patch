@@ -116,5 +116,15 @@ bench.add("remove 500 of 5000 elements", () => {
     apply(longList, manyRemovals);
 });
 
+const manyMoves = Array.from({ length: 1000 }, (_, i): Maxi.Op => ({
+    op: "move",
+    from: `/${(i * 7919) % 20000}`,
+    path: `/${(i * 104729) % 20000}`,
+}));
+const veryLongList = Array.from({ length: 20000 }, (_, i) => i);
+bench.add("1000 scattered moves in 20000 elements", () => {
+    apply(veryLongList, manyMoves);
+});
+
 await bench.run();
 console.table(bench.table());
