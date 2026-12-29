@@ -1,6 +1,6 @@
 import { deepClone } from "./deepClone";
 import { deepEquals } from "./deepEquals";
-import { InvalidOperationError, TestError } from "./error";
+import { InvalidOperationError, MissingError, TestError } from "./error";
 import { maximize, type Patch } from "./patch";
 import { decodePointer, evaluatePointer } from "./pointer";
 import type { Json, JsonObject, MaybeReadonly } from "./types";
@@ -84,6 +84,8 @@ function addAt(
     if (Array.isArray(obj)) {
         // evaluatePointer() always resolves "-" to an explicit numeric index before returning
         // (this is the only way addAt() is ever called), so key is never the literal "-" here.
+        // Adding at the end is allowed, but not past it.
+        if (Number(key) > obj.length) throw new MissingError(tokens);
         obj.splice(key as number, 0, value);
     } else {
         // The tokens.length === 0 check above is the only way key could be undefined here (every
@@ -137,7 +139,11 @@ function replace(target: Json | undefined, path: string, value: Json): Json | un
     // The target is the root, so replace it would result in the value
     if (tokens.length === 0) return value;
 
-    const [obj, key] = evaluatePointer(tokens, target);
+    const [obj, key] = evaluatePointer(tokens, target, true);
+
+    // evaluatePointer() resolves "-" to the last element when the target must exist. Replacing that
+    // would silently overwrite it, whereas "-" means the nonexistent element after the last one.
+    if (tokens[tokens.length - 1] === "-") throw new MissingError(tokens);
 
     // The tokens.length === 0 check above guarantees key is defined here (evaluatePointer only
     // ever leaves it undefined when tokens.length is 0 too).

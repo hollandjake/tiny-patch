@@ -2,7 +2,14 @@ import { MissingError, PointerError } from "./error";
 import type { Json } from "./types";
 import { hasOwn } from "./utils";
 
+// Array indices are digits without leading zeros: https://datatracker.ietf.org/doc/html/rfc6901#section-4
+const ARRAY_INDEX = /^(?:0|[1-9]\d*)$/;
+
 export function decodePointer(ptr: string): string[] {
+    if (ptr !== "" && ptr.charCodeAt(0) !== 47 /* '/' */) {
+        throw new PointerError(`Invalid pointer '${ptr}', must be empty or start with '/'`);
+    }
+
     // A single loop instead of split().filter(Boolean).map(decodeSegment) avoids allocating
     // two intermediate arrays on every call - this runs once per patch op applied.
     const parts = ptr.split("/");
@@ -88,9 +95,9 @@ export function evaluatePointer(
                 throw new PointerError(`Invalid key '-' for ${parent}`);
             }
         } else if (Array.isArray(parent)) {
+            if (!ARRAY_INDEX.test(key as string)) throw new PointerError(`Invalid key '${key}' for ${parent}`);
             const arrayKey = Number(key);
-            if (Number.isNaN(arrayKey)) throw new PointerError(`Invalid key '${key}' for ${parent}`);
-            if (existCheck && (arrayKey < 0 || arrayKey >= parent.length)) throw new MissingError(tokens);
+            if (existCheck && arrayKey >= parent.length) throw new MissingError(tokens);
             value = parent[arrayKey];
         } else {
             // `key` is always a plain string here - every token comes from decodePointer(),
