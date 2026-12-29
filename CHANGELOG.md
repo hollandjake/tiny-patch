@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.5](https://github.com/hollandjake/tiny-patch/compare/v2.0.4...v2.0.5) (2026-12-29)
+
+
+### Performance Improvements
+
+* find moved values with one lookup table instead of two ([554dfed](https://github.com/hollandjake/tiny-patch/commit/554dfed7cfdfd71d0c2f4858402542996f89713f))
+
 ## [2.0.4](https://github.com/hollandjake/tiny-patch/compare/v2.0.3...v2.0.4) (2026-12-29)
 
 
