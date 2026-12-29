@@ -145,6 +145,48 @@ function hashIterative(root: JsonArray | JsonObject, seed: number): number {
     }
 }
 
+function hashPart(h: number, val: Json, cache: HashCache | undefined): number {
+    if (typeof val === "number") return hashNumber(h, val);
+    if (typeof val === "string") return mixString(mix(h, STRING_TAG), val);
+    if (val === null || typeof val !== "object") return hashPrimitive(h, val);
+    const nested = (cache === undefined ? undefined : cache.get(val)) ?? hashContainer(val, cache);
+    const scrambled = Math.imul(nested ^ (nested >>> 15), 0x9e3779b1);
+    return Math.imul(mix(h, scrambled) ^ (scrambled >>> 13), 0x85ebca6b);
+}
+
+function hashContainer(val: JsonArray | JsonObject, cache: HashCache | undefined): number {
+    let h: number;
+    if (Array.isArray(val)) {
+        h = mix(5381, ARRAY_TAG);
+        for (let i = 0, l = val.length; i < l; i++) h = hashPart(h, val[i] as Json, cache);
+        h = mix(h, ARRAY_TAG);
+    } else {
+        let sum = 0;
+        for (const k in val) sum = addPair(sum, hashPart(mixString(5381, k), val[k] as Json, cache));
+        h = mix(sum, OBJECT_TAG);
+    }
+    if (cache !== undefined) cache.set(val, h);
+    return h;
+}
+
+function hashDeepest(root: JsonArray | JsonObject, cache: HashCache): number {
+    const stack: (JsonArray | JsonObject)[] = [root];
+    while (true) {
+        const val = stack[stack.length - 1];
+        const size = stack.length;
+        let h = cache.get(val);
+        if (h === undefined) {
+            for (const child of Array.isArray(val) ? val : Object.values(val)) {
+                if (child !== null && typeof child === "object" && !cache.has(child)) stack.push(child);
+            }
+            if (stack.length > size) continue;
+            h = hashContainer(val, cache);
+        }
+        stack.pop();
+        if (stack.length === 0) return h;
+    }
+}
+
 export type HashedValue<T> = { hash: number; index: number; value: T };
 
 export type HashCache = WeakMap<object, number>;
@@ -154,6 +196,7 @@ export type HashFn = (val: Json) => number;
 export interface HashContext {
     hash: HashFn;
     cache: HashCache;
+    arrayDepth?: number | undefined;
     differences?: Map<unknown, unknown> | undefined;
 }
 
@@ -161,10 +204,24 @@ export function cachedHash<T>(value: T, ctx: HashContext): number {
     if (value === null || typeof value !== "object") return ctx.hash(value as Json);
     let h = ctx.cache.get(value as object);
     if (h === undefined) {
-        h = ctx.hash(value as Json);
+        h =
+            ctx.arrayDepth === undefined
+                ? ctx.hash(value as Json)
+                : hashOnce(value as JsonArray | JsonObject, ctx.arrayDepth, ctx.cache);
         ctx.cache.set(value as object, h);
     }
     return h;
+}
+
+const UNCACHED_ARRAY_DEPTH = 3;
+
+function hashOnce(val: JsonArray | JsonObject, arrayDepth: number, cache: HashCache): number {
+    try {
+        return hashContainer(val, arrayDepth > UNCACHED_ARRAY_DEPTH ? cache : undefined);
+    } catch (e) {
+        if (!(e instanceof RangeError)) throw e;
+        return hashDeepest(val, cache);
+    }
 }
 
 const INSERTION_SORT_THRESHOLD = 32;

@@ -47,7 +47,13 @@ export function diff(
     newJson: MaybeReadonly<Json | undefined>,
     options?: DiffOptions,
 ): Maxi.Patch | Mini.Patch {
-    const hashCtx: HashContext = { hash: options?.hash ?? hash, cache: new WeakMap(), differences: undefined };
+    const hashFn = options?.hash ?? hash;
+    const hashCtx: HashContext = {
+        hash: hashFn,
+        cache: new WeakMap(),
+        differences: undefined,
+        arrayDepth: hashFn === hash ? 0 : undefined,
+    };
 
     const unchanged: Unchanged = {
         paths: [],
@@ -59,11 +65,10 @@ export function diff(
         firstByHash: undefined,
         indexed: 0,
         removed: undefined,
-        patchIndexes: undefined,
         editedCopies: undefined,
     };
     const pendingPatch: PendingOp[] = [];
-    generateDiff(oldJson, newJson, unchanged, pendingPatch, "", hashCtx);
+    generateDiff(oldJson, newJson, unchanged, { ops: pendingPatch, start: 0, index: undefined }, "", hashCtx);
 
     let kept = 0;
     for (let i = 0, l = pendingPatch.length; i < l; i++) {
@@ -201,7 +206,7 @@ function generateDiff(
     oldJson: MaybeReadonly<Json | undefined>,
     newJson: MaybeReadonly<Json | undefined>,
     unchanged: Unchanged,
-    patches: PendingOp[],
+    patches: PatchScope,
     path: string,
     hashCtx: HashContext,
 ): void {
@@ -211,10 +216,12 @@ function generateDiff(
     const isNewArray = Array.isArray(newJson);
 
     if (isOldArray && isNewArray) {
+        const length = patches.ops.length;
         try {
             generateArrayDiff(oldJson, newJson, unchanged, patches, path, hashCtx);
         } catch (e) {
             if (!(e instanceof RangeError)) throw e;
+            patches.ops.length = length;
             generateDeepFallback(oldJson, newJson, patches, path);
         }
         return;
@@ -250,26 +257,26 @@ function generateDiff(
 function generateDeepFallback(
     oldJson: MaybeReadonly<Json>,
     newJson: MaybeReadonly<Json>,
-    patches: PendingOp[],
+    patches: PatchScope,
     path: string,
 ): void {
-    if (!deepEquals(oldJson, newJson)) patches.push({ op: "replace", path, value: deepClone<Json>(newJson) });
+    if (!deepEquals(oldJson, newJson)) patches.ops.push({ op: "replace", path, value: deepClone<Json>(newJson) });
 }
 
 function generateValueDiff(
     oldJson: MaybeReadonly<Json | undefined>,
     newJson: MaybeReadonly<Json | undefined>,
-    patches: PendingOp[],
+    patches: PatchScope,
     path: string,
 ): void {
-    if (newJson !== oldJson) patches.push({ op: "replace", path, value: deepClone<Json>(newJson as Json) });
+    if (newJson !== oldJson) patches.ops.push({ op: "replace", path, value: deepClone<Json>(newJson as Json) });
 }
 
 function generateObjectDiff(
     oldJson: MaybeReadonly<JsonObject>,
     newJson: MaybeReadonly<JsonObject>,
     unchanged: Unchanged,
-    patches: PendingOp[],
+    patches: PatchScope,
     path: string,
     hashCtx: HashContext,
 ): void {
@@ -289,7 +296,7 @@ function generateObjectDiff(
             removed = true;
             if (unchanged.removed === undefined) unchanged.removed = new Set();
             unchanged.removed.add(oldValue);
-            patches.push({ op: "remove", path: `${path}/${encodeSegment(oldKey)}`, value: oldValue });
+            patches.ops.push({ op: "remove", path: `${path}/${encodeSegment(oldKey)}`, value: oldValue });
         }
     }
 
@@ -308,7 +315,7 @@ function generateObjectDiff(
             const match = findUnchanged(unchanged, cachedHash(newVal, hashCtx));
             if (match !== undefined && canCopy(match.value, newVal, unchanged, hashCtx)) {
                 const newPath = `${path}/${encodeSegment(newKey)}`;
-                patches.push({ op: "copy", path: newPath, from: match.path });
+                patches.ops.push({ op: "copy", path: newPath, from: match.path });
                 if (!deepEqualsOnce(match.value, newVal, hashCtx)) {
                     generateDiff(match.value, newVal, unchanged, patches, newPath, hashCtx);
                 }
@@ -316,11 +323,11 @@ function generateObjectDiff(
             }
         }
 
-        const oldPath = unchanged.removed?.has(newVal) ? takeRemoved(newVal, unchanged, patches) : undefined;
+        const oldPath = unchanged.removed?.has(newVal) ? takeRemoved(newVal, patches) : undefined;
         if (oldPath !== undefined) {
-            patches.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
+            patches.ops.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
         } else {
-            patches.push({ op: "add", path: `${path}/${encodeSegment(newKey)}`, value: deepClone<Json>(newVal) });
+            patches.ops.push({ op: "add", path: `${path}/${encodeSegment(newKey)}`, value: deepClone<Json>(newVal) });
         }
     }
 }
@@ -328,27 +335,23 @@ function generateObjectDiff(
 const MOVED: PendingOp = { op: "remove", path: "" };
 const PATCH_SCAN_LENGTH = 32;
 
-function takeRemoved(
-    value: MaybeReadonly<Json | undefined>,
-    unchanged: Unchanged,
-    patches: PendingOp[],
-): string | undefined {
-    const index = patches.length > PATCH_SCAN_LENGTH ? indexPatch(unchanged, patches) : undefined;
-    const position = index === undefined ? findValueInPatch(value, patches) : findIndexedValue(value, patches, index);
-    const op = patches[position];
-    if (op?.op !== "remove" || !canDelayRemove(position, op.path, patches, index)) return undefined;
-    if (index === undefined) patches.splice(position, 1);
-    else patches[position] = MOVED;
+function takeRemoved(value: MaybeReadonly<Json | undefined>, patches: PatchScope): string | undefined {
+    const { ops, start } = patches;
+    const index = ops.length - start > PATCH_SCAN_LENGTH ? indexPatch(patches) : undefined;
+    const position = index === undefined ? findValueInPatch(value, patches) : findIndexedValue(value, ops, index);
+    const op = ops[position];
+    if (op?.op !== "remove" || !canDelayRemove(position, op.path, ops, index)) return undefined;
+    if (index === undefined) ops.splice(position, 1);
+    else ops[position] = MOVED;
     return op.path;
 }
 
-function indexPatch(unchanged: Unchanged, patches: PendingOp[]): PatchIndex {
-    unchanged.patchIndexes ??= new Map();
-    const index = unchanged.patchIndexes.get(patches) ?? { indexed: 0, byValue: new Map(), unaffected: new Map() };
-    if (index.indexed === 0) unchanged.patchIndexes.set(patches, index);
+function indexPatch(patches: PatchScope): PatchIndex {
+    patches.index ??= { indexed: patches.start, byValue: new Map(), unaffected: new Map() };
+    const { ops, index } = patches;
 
-    for (; index.indexed < patches.length; index.indexed++) {
-        const op = patches[index.indexed];
+    for (; index.indexed < ops.length; index.indexed++) {
+        const op = ops[index.indexed];
         if (!("value" in op) || Number.isNaN(op.value)) continue;
         const same = index.byValue.get(op.value);
         if (same === undefined) index.byValue.set(op.value, { positions: [index.indexed], next: 0 });
@@ -377,9 +380,9 @@ function canCopy(
     return true;
 }
 
-function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, patches: PendingOp[]): number {
-    for (let i = 0, l = patches.length; i < l; i++) {
-        const p = patches[i];
+function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, { ops, start }: PatchScope): number {
+    for (let i = start, l = ops.length; i < l; i++) {
+        const p = ops[i];
         if ("value" in p && p.value === newValue) return i;
     }
     return -1;
@@ -431,14 +434,14 @@ function generateArrayDiff(
     oldJson: MaybeReadonly<JsonArray>,
     newJson: MaybeReadonly<JsonArray>,
     unchanged: Unchanged,
-    patches: PendingOp[],
+    patches: PatchScope,
     path: string,
     hashCtx: HashContext,
 ): void {
     if (oldJson.length === 0 && newJson.length === 0) return;
 
     if (oldJson.length === 0) {
-        patches.push({ op: "replace", path, value: deepClone<Json>(newJson) });
+        patches.ops.push({ op: "replace", path, value: deepClone<Json>(newJson) });
         return;
     }
 
@@ -464,10 +467,7 @@ function generateArrayDiff(
 
     const changes = canAlign ? findChanges(oldJson, newJson, start, oldEnd, newEnd, hashCtx) : undefined;
     if (changes === undefined || mayMoveOrCopy(oldJson, newJson, changes, hashCtx)) {
-        const arrayPatches = transformArray(oldJson, newJson, changes, unchanged, path, hashCtx);
-        for (let i = 0, l = arrayPatches.length; i < l; i++) {
-            patches.push(arrayPatches[i] as PendingOp);
-        }
+        transformArray(oldJson, newJson, changes, unchanged, patches, path, hashCtx);
         return;
     }
 
@@ -475,8 +475,8 @@ function generateArrayDiff(
     for (const { op, source, index } of changes) {
         const elementPath = `${path}/${index}`;
         if (op !== "remove") changed.push(index);
-        if (op === "remove") patches.push({ op, path: elementPath });
-        else if (op === "add") patches.push({ op, value: deepClone<Json>(newJson[index]), path: elementPath });
+        if (op === "remove") patches.ops.push({ op, path: elementPath });
+        else if (op === "add") patches.ops.push({ op, value: deepClone<Json>(newJson[index]), path: elementPath });
         else diffElement(oldJson[source], newJson[index], unchanged, patches, elementPath, hashCtx);
     }
     unchanged.arrays.push({ path, values: newJson, changed });
@@ -486,17 +486,16 @@ function diffElement(
     from: MaybeReadonly<Json>,
     to: MaybeReadonly<Json>,
     unchanged: Unchanged,
-    patches: PendingOp[],
+    patches: PatchScope,
     path: string,
     hashCtx: HashContext,
 ): void {
     if (typeof from !== "object" || from === null || typeof to !== "object" || to === null) {
-        patches.push({ op: "replace", value: deepClone<Json>(to), path });
+        patches.ops.push({ op: "replace", value: deepClone<Json>(to), path });
         return;
     }
-    const nested: PendingOp[] = [];
-    generateDiff(from, to, unchanged, nested, path, hashCtx);
-    for (const op of nested) patches.push(op);
+    const { ops } = patches;
+    generateDiff(from, to, unchanged, { ops, start: ops.length, index: undefined }, path, hashCtx);
 }
 
 type Change = { op: "add" | "remove" | "replace"; source: number; index: number };
@@ -602,9 +601,11 @@ function transformArray(
     newJson: MaybeReadonly<JsonArray>,
     changes: Change[] | undefined,
     unchanged: Unchanged,
+    patches: PatchScope,
     path: string,
     hashCtx: HashContext,
-): PendingOp[] {
+): void {
+    if (hashCtx.arrayDepth !== undefined) hashCtx.arrayDepth++;
     const sources = new Int32Array(newJson.length).fill(-1);
     const targets = new Int32Array(oldJson.length).fill(-1);
     if (changes !== undefined) matchRuns(newJson, changes, sources, targets);
@@ -617,7 +618,6 @@ function transformArray(
     if (newSorted.length < newJson.length && sources.includes(-1))
         firstEqual = matchElements([], sortedHashArray(newJson, hashCtx), sources, targets);
 
-    const patches: PendingOp[] = [];
     const changed: number[] = [];
     const waiting = new WaitingElements(sources, targets);
 
@@ -635,11 +635,11 @@ function transformArray(
                 waiting.take(first);
                 diffElement(oldJson[first], value, unchanged, patches, elementPath, hashCtx);
             } else if (copied < index && canCopy(newJson[copied], value, unchanged, hashCtx)) {
-                patches.push({ op: "copy", from: `${path}/${copied}`, path: elementPath });
+                patches.ops.push({ op: "copy", from: `${path}/${copied}`, path: elementPath });
                 if (!deepEqualsOnce(newJson[copied], value, hashCtx))
                     diffElement(newJson[copied], value, unchanged, patches, elementPath, hashCtx);
             } else {
-                patches.push({ op: "add", value: deepClone<Json>(value), path: elementPath });
+                patches.ops.push({ op: "add", value: deepClone<Json>(value), path: elementPath });
             }
             continue;
         }
@@ -649,29 +649,28 @@ function transformArray(
             if (targets[first] === -1) {
                 if (waiting.isMoving(source)) break;
                 waiting.take(first);
-                patches.push({ op: "remove", path: elementPath });
+                patches.ops.push({ op: "remove", path: elementPath });
             } else {
                 const offset = waiting.postpone(first);
                 if (offset === -1) break;
-                patches.push({ op: "move", from: elementPath, path: `${path}/${index + offset}` });
+                patches.ops.push({ op: "move", from: elementPath, path: `${path}/${index + offset}` });
             }
             first = waiting.first();
         }
 
         const offset = waiting.take(source);
-        if (offset > 0) patches.push({ op: "move", from: `${path}/${index + offset}`, path: elementPath });
+        if (offset > 0) patches.ops.push({ op: "move", from: `${path}/${index + offset}`, path: elementPath });
         if (aligned[index] === -1 && !deepEqualsOnce(oldJson[source], value, hashCtx))
             diffElement(oldJson[source], value, unchanged, patches, elementPath, hashCtx);
     }
 
     for (let first = waiting.first(); first !== -1; first = waiting.first()) {
         waiting.take(first);
-        patches.push({ op: "remove", path: `${path}/${newJson.length}` });
+        patches.ops.push({ op: "remove", path: `${path}/${newJson.length}` });
     }
 
     unchanged.arrays.push({ path, values: newJson, changed });
-
-    return patches;
+    if (hashCtx.arrayDepth !== undefined) hashCtx.arrayDepth--;
 }
 
 function matchRuns(
@@ -920,9 +919,10 @@ type Unchanged = UnchangedList & {
     firstByHash: Map<number, number> | undefined;
     indexed: number;
     removed: Set<unknown> | undefined;
-    patchIndexes: Map<PendingOp[], PatchIndex> | undefined;
     editedCopies: Set<unknown> | undefined;
 };
+
+type PatchScope = { ops: PendingOp[]; start: number; index: PatchIndex | undefined };
 
 type PatchIndex = {
     indexed: number;

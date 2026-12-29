@@ -93,9 +93,29 @@ const replyChain = (depth: number, body: string): Json => ({
     replies: depth === 0 ? [] : [replyChain(depth - 1, body)],
 });
 
+const nestedArrays = (depth: number, before: Json[], bottom: Json, after: Json[]): Json => {
+    let value = bottom;
+    for (let i = 0; i < depth; i++) value = [...before, value, ...after];
+    return value;
+};
+const numbers = Array.from({ length: 1000 }, (_, i) => i);
+
 const nestedScenarios = {
     "reply chain, 30 levels": { oldVal: replyChain(30, "old"), newVal: replyChain(30, "new") },
     "reply chain, 200 levels": { oldVal: replyChain(200, "old"), newVal: replyChain(200, "new") },
+    "nested arrays, 200 levels shifted": {
+        oldVal: nestedArrays(200, [0], [...numbers, "old"], []),
+        newVal: nestedArrays(200, [1], [...numbers, "new"], [1]),
+    },
+    "nested arrays, 200 levels around 1000 edits": {
+        oldVal: nestedArrays(200, [], numbers, []),
+        newVal: nestedArrays(
+            200,
+            [],
+            numbers.map((n) => -n - 1),
+            [],
+        ),
+    },
 } satisfies Record<string, { oldVal: Json; newVal: Json }>;
 
 const bench = withCodSpeed(new Bench({ name: "diff" }));
