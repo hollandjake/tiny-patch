@@ -1,5 +1,5 @@
 import type { BlockList } from "./blockList";
-import { MissingError, PointerError } from "./error";
+import { MissingError, PointerError, toText } from "./error";
 import type { Json, JsonArray, JsonObject } from "./types";
 import { hasOwn } from "./utils";
 
@@ -96,7 +96,7 @@ export function evaluatePointer(
             } else {
                 if (!(arrayKey >= 0) || arrayKey % 1 !== 0 || String(arrayKey) !== key) {
                     if (lists !== undefined) for (const open of lists.values()) open.close();
-                    throw new PointerError(`Invalid key '${key}' for ${parent}`);
+                    throw new PointerError(`Invalid key '${key}' for ${toText(parent)}`);
                 }
                 if (existCheck && arrayKey >= length) throw new MissingError(tokens);
             }
