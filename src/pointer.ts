@@ -11,8 +11,7 @@ export function decodePointer(ptr: string): string[] {
 
     const tokens: string[] = [];
     for (let i = 1, l = parts.length; i < l; i++) {
-        const part = parts[i] as string;
-        if (part) tokens.push(decodeSegment(part));
+        tokens.push(decodeSegment(parts[i]));
     }
     return tokens;
 }
@@ -29,7 +28,7 @@ export function encodePointer(tokens: string[]) {
     for (let i = 0, l = tokens.length; i < l; i++) {
         out += `/${encodeSegment(tokens[i] as string)}`;
     }
-    return out === "" ? "/" : out;
+    return out;
 }
 
 export function encodeSegment(str: string) {
