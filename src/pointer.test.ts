@@ -6,11 +6,13 @@ import type { Json } from "./types";
 describe("decodePointer", () => {
     test.each([
         ["", []],
-        ["/", []],
+        ["/", [""]],
+        ["/a/", ["a", ""]],
+        ["//", ["", ""]],
         ["/a", ["a"]],
         ["/a/b", ["a", "b"]],
         ["/a/0", ["a", "0"]],
-        ["/a//b", ["a", "b"]],
+        ["/a//b", ["a", "", "b"]],
         ["/~0", ["~"]],
         ["/~1", ["/"]],
         ["/~01", ["~1"]],
@@ -36,7 +38,7 @@ describe("decodeSegment", () => {
 
 describe("encodePointer", () => {
     test.each([
-        [[], "/"],
+        [[], ""],
         [["a"], "/a"],
         [["a", "b"], "/a/b"],
         [["a", "0"], "/a/0"],
@@ -44,12 +46,13 @@ describe("encodePointer", () => {
         [["/"], "/~1"],
         [["~1", "a/b"], "/~01/a~1b"],
         [[""], "/"],
+        [["a", "", "b"], "/a//b"],
     ] as [tokens: string[], expected: string][])("encodes %j to %j", (tokens, expected) => {
         expect(encodePointer(tokens)).toBe(expected);
     });
 
     test("round-trips through decodePointer for arbitrary tokens", () => {
-        for (const tokens of [["a"], ["a", "b"], ["~tilde", "/slash"], []]) {
+        for (const tokens of [["a"], ["a", "b"], ["~tilde", "/slash"], [], [""], ["a", "", "b"], ["", ""]]) {
             expect(decodePointer(encodePointer(tokens))).toEqual(tokens);
         }
     });

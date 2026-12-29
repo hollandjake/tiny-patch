@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
+import { diff } from "./diff";
 import { MissingError, PointerError } from "./error";
 import type { Op } from "./patch";
 import { decodePointer } from "./pointer";
@@ -22,8 +23,40 @@ describe("Invalid pointers", () => {
         }
     });
 
-    test.for(["", "/"])("%j is still the root", (path) => {
-        expect(apply({ foo: 1 }, [["~", path, { bar: 2 }]])).toEqual({ bar: 2 });
+    test("an empty pointer is the root", () => {
+        expect(apply({ foo: 1 }, [["~", "", { bar: 2 }]])).toEqual({ bar: 2 });
+    });
+});
+
+describe("Empty string keys", () => {
+    test.for([
+        [{ a: 1 }, { a: 1, "": 2 }],
+        [{ "": 1, a: 1 }, { a: 1 }],
+        [
+            { "": 1, a: 1 },
+            { "": 2, a: 1 },
+        ],
+        [{ x: { "": 1 } }, { x: { "": 2 } }],
+        [{ "": { "": [1, 2] } }, { "": { "": [2, 1, 3] } }],
+        [{ "": { a: 1 } }, { b: { a: 1 } }],
+    ] as [Json, Json][])("%j -> %j round-trips", ([a, b]) => {
+        expect(apply(a, diff(a, b))).toEqual(b);
+    });
+
+    test.for([
+        [["+", "/", 2], { a: { "": 1 }, "": 2 }],
+        [["-", "/a/"], { a: {} }],
+        [["~", "/a/", 2], { a: { "": 2 } }],
+        [["?", "/a/", 1], { a: { "": 1 } }],
+        [["^", "/a/", "/b"], { a: { "": 1 }, b: 1 }],
+        [[">", "/a/", "/b"], { a: {}, b: 1 }],
+    ] as [Op, Json][])("%j uses the empty key", ([op, expected]) => {
+        expect(apply({ a: { "": 1 } }, [op])).toEqual(expected);
+    });
+
+    test("a missing empty key is rejected", () => {
+        expect(() => apply({ a: 1 }, [["~", "/", 2]])).toThrow(MissingError);
+        expect(() => apply([1], [["~", "/", 2]])).toThrow(PointerError);
     });
 });
 
