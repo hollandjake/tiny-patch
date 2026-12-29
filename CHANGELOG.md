@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.4](https://github.com/hollandjake/tiny-patch/compare/v2.0.3...v2.0.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* find the target of a move after removing the element with preserveKeyOrder ([4b83f71](https://github.com/hollandjake/tiny-patch/commit/4b83f71f88914563d002b9f65186bff623d9d281)), refs [#70](https://github.com/hollandjake/tiny-patch/issues/70)
+* keep chosen values from slowing diff down ([f6362c7](https://github.com/hollandjake/tiny-patch/commit/f6362c7d96a9602c0b94a93054a7bc569c5f34c8))
+* reject moving a value into itself ([900df76](https://github.com/hollandjake/tiny-patch/commit/900df76933cdcbd1c25619fc8d36cc3f55c866ce)), refs [#71](https://github.com/hollandjake/tiny-patch/issues/71)
+* throw the library's own errors for values without text ([2d107ca](https://github.com/hollandjake/tiny-patch/commit/2d107cae00870389e497f5f07577d3e916659177)), refs [#69](https://github.com/hollandjake/tiny-patch/issues/69)
+
+
+### Performance Improvements
+
+* make the bundle smaller ([4fe5f29](https://github.com/hollandjake/tiny-patch/commit/4fe5f29e3ff3a095ea4022c202f29314ce62ae6a))
+* only index removed values once a key is added ([c72fd1a](https://github.com/hollandjake/tiny-patch/commit/c72fd1afb69d77ce374c28508b261a704b5d7d9d))
+* only protect maps in diff once they are large ([c97feb1](https://github.com/hollandjake/tiny-patch/commit/c97feb1d3f99517b194b600308d3187d3a6a5ec5))
+
 ## [2.0.3](https://github.com/hollandjake/tiny-patch/compare/v2.0.2...v2.0.3) (2026-12-29)
 
 
