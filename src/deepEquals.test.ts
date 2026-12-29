@@ -41,6 +41,11 @@ describe("deepEqual", () => {
         ["b array shorter", [1, 2, 3], [1, 2], false],
         ["a array shorter", [1, 2], [1, 2, 3], false],
         ["equal empty arrays", [], [], true],
+        ["empty object vs empty array", {}, [], false],
+        ["empty array vs empty object", [], {}, false],
+        ["object vs array with the same keys", { 0: 1 }, [1], false],
+        ["array vs object with the same keys", [1], { 0: 1 }, false],
+        ["nested empty object vs empty array", { a: {} }, { a: [] }, false],
 
         // mixed nesting
         ["equal arrays of objects", [1, { a: 2 }, [3, 4]], [1, { a: 2 }, [3, 4]], true],
