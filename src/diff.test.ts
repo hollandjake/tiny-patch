@@ -814,6 +814,67 @@ describe("many added keys", () => {
             { op: "add", path: "/c", value: 1 },
         ]);
     });
+
+    const removed = (n: number, value: (i: number) => Json) =>
+        Object.fromEntries(Array.from({ length: n }, (_, i) => [`o${i}`, value(i)]));
+
+    test.each([31, 32, 33, 200])("moves the values of %i renamed keys", (n) => {
+        const patch = diff(
+            removed(n, (i) => i),
+            added(n, (i) => i),
+        );
+        expect(patch).toEqual(Array.from({ length: n }, (_, i) => ({ op: "move", from: `/o${i}`, path: `/n${i}` })));
+    });
+
+    test("moves each of many equal removed values once, in patch order", () => {
+        const patch = diff(
+            removed(100, () => true),
+            added(101, () => true),
+        );
+        expect(patch).toEqual([
+            ...Array.from({ length: 100 }, (_, i): Maxi.Op => ({ op: "move", from: `/o${99 - i}`, path: `/n${i}` })),
+            { op: "add", path: "/n100", value: true },
+        ]);
+    });
+
+    test("compares many removed values with ===", () => {
+        const patch = diff(
+            removed(50, () => Number.NaN),
+            added(50, () => Number.NaN),
+        );
+        expect(patch.filter(({ op }) => op === "move")).toEqual([]);
+    });
+
+    test("does not delay a removal past a copy of its parent, in a long patch", () => {
+        const a = { list: [removed(50, (i) => i)] };
+        const b = { list: [{}, {}], ...added(50, (i) => i) };
+        const patch = diff(a, b);
+        expect(patch.filter(({ op }) => op === "move")).toEqual([]);
+        expect(apply(a, patch)).toEqual(b);
+    });
+
+    test.each([
+        ["before", "after"],
+        ["after", "before"],
+    ])("checks each removal against the operations after it, when the one %s is added first", (...order) => {
+        const a = { 0: "x", k: { ...removed(40, (i) => i), after: "after", child: {}, before: "before" } };
+        const b = {
+            0: "x",
+            k: { child: { copied: "x" }, ...Object.fromEntries(order.map((key) => [`${key}2`, key])) },
+        };
+        const patch = diff(a, b);
+        expect(patch).toContainEqual({ op: "copy", from: "/0", path: "/k/child/copied" });
+        expect(patch.filter(({ op }) => op === "move")).toEqual([{ op: "move", from: "/k/after", path: "/k/after2" }]);
+        expect(apply(a, patch)).toEqual(b);
+    });
+
+    test("moves many values between objects", () => {
+        const values = removed(50, (i) => i);
+        const patch = diff({ to: {}, from: values }, { to: values, from: {} });
+        expect(patch).toEqual(
+            Array.from({ length: 50 }, (_, i) => ({ op: "move", from: `/from/o${i}`, path: `/to/o${i}` })),
+        );
+    });
 });
 
 describe("few changes in an array", () => {
