@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.3](https://github.com/hollandjake/tiny-patch/compare/v2.0.2...v2.0.3) (2026-12-29)
+
+
+### Performance Improvements
+
+* apply scattered changes to long arrays in blocks ([fde2e2d](https://github.com/hollandjake/tiny-patch/commit/fde2e2d0223f461ab71ad981fc97a37d7dffc0a2))
+* read pointers in one pass ([30b31b2](https://github.com/hollandjake/tiny-patch/commit/30b31b2e236e3b659d8e6cc81e7aea9112a3a944))
+* tell changed rows apart by one key instead of hashing them ([5f5833f](https://github.com/hollandjake/tiny-patch/commit/5f5833f22f58e5154ab7a6d31c7eaffc244eda07))
+
 ## [2.0.2](https://github.com/hollandjake/tiny-patch/compare/v2.0.1...v2.0.2) (2026-12-29)
 
 
