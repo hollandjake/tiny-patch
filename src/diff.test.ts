@@ -134,31 +134,44 @@ describe("diff - deep recursion safety", () => {
         return obj;
     }
 
-    test("does not stack overflow on a pathologically deep structure", () => {
+    function runWithLittleStack<T>(run: () => T, freeShare = 0.05): T {
+        let deepestFrame = 0;
+        let hasRun = false;
+
+        function descend(frame: number): T {
+            deepestFrame = frame;
+            try {
+                return descend(frame + 1);
+            } catch (e) {
+                if (hasRun || frame > deepestFrame * (1 - freeShare)) throw e;
+                hasRun = true;
+                return run();
+            }
+        }
+
+        return descend(0);
+    }
+
+    function expectReplacedPartWay(patch: ReturnType<typeof diff>, parent: string) {
+        const deepOps = patch.filter((op) => op.path.startsWith(parent));
+        expect(deepOps.map((op) => op.op)).toEqual(["replace"]);
+
+        const level = deepOps[0].path.split("/").length;
+        expect(level).toBeGreaterThan(10);
+        expect(level).toBeLessThan(depth);
+    }
+
+    test("replaces an object where the stack overflows, and still diffs its sibling in detail", () => {
         const a = { deep: makeDeep(1), normal: { x: 1, y: 2 } };
         const b = { deep: makeDeep(2), normal: { x: 1, y: 3 } };
 
-        const patch = diff(a, b);
-        expect(apply(a, patch)).toEqual(b);
+        const patch = runWithLittleStack(() => diff(a, b));
+        expectReplacedPartWay(patch, "/deep");
+        expect(patch).toContainEqual({ op: "replace", path: "/normal/y", value: 3 });
+        expect(deepEquals(apply(a, patch), b)).toBe(true);
     });
 
-    test("keeps the patch bounded (a fallback, not one replace op per level of the deep chain)", () => {
-        const a = { deep: makeDeep(1) };
-        const b = { deep: makeDeep(2) };
-
-        const patch = diff(a, b);
-        expect(patch.length).toBeLessThan(20);
-    });
-
-    test("still diffs a normal sibling of the pathological subtree granularly", () => {
-        const a = { deep: makeDeep(1), normal: { x: 1, y: 2 } };
-        const b = { deep: makeDeep(2), normal: { x: 1, y: 3 } };
-
-        const patch = diff(a, b);
-        expect(patch.some((op) => op.op === "replace" && op.path === "/normal/y")).toBe(true);
-    });
-
-    test("does not stack overflow on a pathologically deep *array* structure (exercises the array-branch fallback, not just the object-branch one)", () => {
+    test("replaces an array where the stack overflows", () => {
         function makeDeepArray(leaf: Json): Json {
             let arr: Json = [leaf, "sibling"];
             for (let i = 0; i < depth; i++) arr = [arr, i];
@@ -167,8 +180,19 @@ describe("diff - deep recursion safety", () => {
 
         const a = makeDeepArray(1);
         const b = makeDeepArray(2);
+
+        const patch = runWithLittleStack(() => diff(a, b));
+        expectReplacedPartWay(patch, "/0");
+        expect(deepEquals(apply(a, patch), b)).toBe(true);
+    });
+
+    test("diffs a deep structure down to the leaf when the stack is large enough", () => {
+        const a = makeDeep(1);
+        const b = makeDeep(2);
+
         const patch = diff(a, b);
-        expect(apply(a, patch)).toEqual(b);
+        expect(patch).toHaveLength(1);
+        expect(deepEquals(apply(a, patch), b)).toBe(true);
     });
 
     test("does not swallow a non-RangeError exception (object branch)", () => {
@@ -213,32 +237,12 @@ describe("diff - deep recursion safety", () => {
         expect(() => diff(a, { aKey: 2, poison: 2 } as never)).not.toThrow();
     });
 
-    test("emits no patch for a pathologically deep subtree that is actually unchanged (generateDeepFallback's equal-subtree branch)", () => {
-        function makeEqualDeep(equalDepth: number, leaf: Json): Json {
-            let obj: Json = leaf;
-            for (let i = equalDepth; i >= 0; i--) obj = { [`key_${i}`]: obj };
-            return obj;
-        }
+    test("emits no patch when the subtree that overflows turns out to be equal", () => {
+        const a = { deep: makeDeep(1), changed: 1 };
+        const b = { deep: makeDeep(1), changed: 2 };
 
-        let patch: ReturnType<typeof diff> | undefined;
-        let a: Json | undefined;
-        let b: Json | undefined;
-        for (const equalDepth of [50_000, 20_000, 8_000, 3_000, 500]) {
-            const candidateA = { deep: makeEqualDeep(equalDepth, 1) };
-            const candidateB = { deep: makeEqualDeep(equalDepth, 1) };
-            try {
-                patch = diff(candidateA, candidateB);
-                a = candidateA;
-                b = candidateB;
-                break;
-            } catch (e) {
-                if (!(e instanceof RangeError)) throw e;
-            }
-        }
-
-        expect(patch).toBeDefined();
-        const result = apply(a, patch as never);
-        expect(deepEquals(result, b)).toBe(true);
+        const patch = runWithLittleStack(() => diff(a, b));
+        expect(patch).toEqual([{ op: "replace", path: "/changed", value: 2 }]);
     });
 });
 
