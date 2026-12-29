@@ -169,7 +169,7 @@ describe("deepClone - readonly support", () => {
     test("accepts a readonly-typed value without a cast", () => {
         const src: DeepReadonly<{ a: number; b: string[] }> = deepFreeze({ a: 1, b: ["x"] });
         const clone = deepClone(src);
-        expectTypeOf(clone).not.toBeNever();
+        expectTypeOf(clone).toEqualTypeOf<{ a: number; b: string[] }>();
         expect(clone).toEqual({ a: 1, b: ["x"] });
     });
 
