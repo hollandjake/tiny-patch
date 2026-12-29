@@ -1,6 +1,6 @@
 import { deepClone } from "./deepClone";
 import { deepEquals, deepEqualsOnce } from "./deepEquals";
-import type { HashContext, HashFn } from "./hash";
+import type { HashContext, HashedValue, HashFn } from "./hash";
 import { cachedHash, hash, sortedHashArray } from "./hash";
 import { type Maxi, type Mini, minify } from "./patch";
 import { encodeSegment } from "./pointer";
@@ -60,6 +60,7 @@ export function diff(
         indexed: 0,
         removed: undefined,
         patchIndexes: undefined,
+        editedCopies: undefined,
     };
     const pendingPatch: PendingOp[] = [];
     generateDiff(oldJson, newJson, unchanged, pendingPatch, "", hashCtx);
@@ -304,7 +305,7 @@ function generateObjectDiff(
 
         if (unchanged.hashes.length > 0) {
             const match = findUnchanged(unchanged, cachedHash(newVal, hashCtx));
-            if (match !== undefined) {
+            if (match !== undefined && canCopy(match.value, newVal, unchanged, hashCtx)) {
                 const newPath = `${path}/${encodeSegment(newKey)}`;
                 patches.push({ op: "copy", path: newPath, from: match.path });
                 if (!deepEqualsOnce(match.value, newVal, hashCtx)) {
@@ -360,6 +361,19 @@ function findIndexedValue(value: MaybeReadonly<Json | undefined>, patches: Pendi
     if (same === undefined) return -1;
     while (patches[same.positions[same.next]] === MOVED) same.next++;
     return same.positions[same.next] ?? -1;
+}
+
+function canCopy(
+    source: MaybeReadonly<Json>,
+    value: MaybeReadonly<Json>,
+    unchanged: Unchanged,
+    hashCtx: HashContext,
+): boolean {
+    if (deepEqualsOnce(source, value, hashCtx)) return true;
+    if (hashCtx.hash === hash || unchanged.editedCopies?.has(source)) return false;
+    unchanged.editedCopies ??= new Set();
+    unchanged.editedCopies.add(source);
+    return true;
 }
 
 function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, patches: PendingOp[]): number {
@@ -522,22 +536,7 @@ function transformArray(
 
     const sources = new Int32Array(newJson.length).fill(-1);
     const targets = new Int32Array(oldJson.length).fill(-1);
-    const firstEqual = new Int32Array(newJson.length);
-    const matched: typeof newSorted = [];
-
-    for (let i = 0, j = 0; j < newSorted.length; j++) {
-        const { hash: wanted, index } = newSorted[j];
-        const isRepeated = j > 0 && newSorted[j - 1].hash === wanted;
-        firstEqual[index] = isRepeated ? firstEqual[newSorted[j - 1].index] : index;
-
-        while (i < oldSorted.length && oldSorted[i].hash < wanted) i++;
-        if (i < oldSorted.length && oldSorted[i].hash === wanted) {
-            sources[index] = oldSorted[i].index;
-            targets[oldSorted[i].index] = index;
-            matched.push(newSorted[j]);
-            i++;
-        }
-    }
+    const firstEqual = matchElements(oldSorted, newSorted, sources, targets);
 
     const patches: PendingOp[] = [];
     const diffElement = (from: MaybeReadonly<Json>, index: number): void => {
@@ -565,7 +564,7 @@ function transformArray(
                 } else {
                     patches.push({ op: "replace", value: deepClone<Json>(value), path: elementPath });
                 }
-            } else if (copied < index && (hashCtx.hash !== hash || deepEqualsOnce(newJson[copied], value, hashCtx))) {
+            } else if (copied < index && canCopy(newJson[copied], value, unchanged, hashCtx)) {
                 patches.push({ op: "copy", from: `${path}/${copied}`, path: elementPath });
                 if (!deepEqualsOnce(newJson[copied], value, hashCtx)) diffElement(newJson[copied], index);
             } else {
@@ -599,9 +598,75 @@ function transformArray(
     }
 
     recordUnchangedArrays(unchanged, hashCtx);
-    for (const y of matched) recordUnchanged(unchanged, y.hash, `${path}/${y.index}`, y.value as Json);
+    for (const { hash: valueHash, index, value } of newSorted) {
+        if (sources[index] !== -1) recordUnchanged(unchanged, valueHash, `${path}/${index}`, value as Json);
+    }
 
     return patches;
+}
+
+function matchElements<T>(
+    oldSorted: HashedValue<T>[],
+    newSorted: HashedValue<T>[],
+    sources: Int32Array,
+    targets: Int32Array,
+): Int32Array {
+    const oldGroups = new Int32Array(targets.length).fill(-1);
+    const firstEqual = new Int32Array(sources.length);
+    const repeated: number[] = [];
+
+    for (let i = 0, j = 0; j < newSorted.length;) {
+        const wanted = newSorted[j].hash;
+        const first = newSorted[j].index;
+        const newStart = j;
+        while (j < newSorted.length && newSorted[j].hash === wanted) firstEqual[newSorted[j++].index] = first;
+
+        while (i < oldSorted.length && oldSorted[i].hash < wanted) i++;
+        const oldStart = i;
+        while (i < oldSorted.length && oldSorted[i].hash === wanted) oldGroups[oldSorted[i++].index] = first;
+
+        if (i - oldStart === 1 && j - newStart === 1) {
+            sources[first] = oldSorted[oldStart].index;
+            targets[oldSorted[oldStart].index] = first;
+        } else if (i > oldStart) {
+            repeated.push(oldStart, i, newStart, j);
+        }
+    }
+    if (repeated.length === 0) return firstEqual;
+
+    matchNeighbours(oldGroups, firstEqual, sources, targets, 1);
+    matchNeighbours(oldGroups, firstEqual, sources, targets, -1);
+
+    for (let r = 0; r < repeated.length; r += 4) {
+        let i = repeated[r];
+        for (let j = repeated[r + 2]; j < repeated[r + 3]; j++) {
+            const { index } = newSorted[j];
+            if (sources[index] !== -1) continue;
+            while (i < repeated[r + 1] && targets[oldSorted[i].index] !== -1) i++;
+            if (i === repeated[r + 1]) break;
+            sources[index] = oldSorted[i].index;
+            targets[oldSorted[i].index] = index;
+        }
+    }
+    return firstEqual;
+}
+
+function matchNeighbours(
+    oldGroups: Int32Array,
+    newGroups: Int32Array,
+    sources: Int32Array,
+    targets: Int32Array,
+    step: 1 | -1,
+): void {
+    let neighbour = step === 1 ? 0 : targets.length - 1;
+    for (let index = step === 1 ? 0 : sources.length - 1; index >= 0 && index < sources.length; index += step) {
+        const isFree = sources[index] === -1 && targets[neighbour] === -1;
+        if (isFree && oldGroups[neighbour] === newGroups[index]) {
+            sources[index] = neighbour;
+            targets[neighbour] = index;
+        }
+        neighbour = sources[index] === -1 ? -1 : sources[index] + step;
+    }
 }
 
 class WaitingElements {
@@ -764,6 +829,7 @@ type Unchanged = UnchangedList & {
     indexed: number;
     removed: Set<unknown> | undefined;
     patchIndexes: Map<PendingOp[], PatchIndex> | undefined;
+    editedCopies: Set<unknown> | undefined;
 };
 
 type PatchIndex = {

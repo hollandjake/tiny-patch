@@ -302,11 +302,12 @@ describe("diff - object key handling", () => {
 
 describe("diff - array copy detection", () => {
     test("emits a copy sourced from another pending patch entry's hash, not just an unchanged element", () => {
-        const a = [1, 2, 3];
-        const b = [1, 3, 2, 3];
-        const patch = diff(a, b);
-        expect(apply(a, patch)).toEqual(b);
-        expect(patch.some((op) => op.op === "copy")).toBe(true);
+        const a = [1, 2];
+        const b = [1, 5, 2, 5];
+        expect(diff(a, b)).toEqual([
+            { op: "add", path: "/1", value: 5 },
+            { op: "copy", from: "/1", path: "/3" },
+        ]);
     });
 });
 
@@ -1019,5 +1020,50 @@ describe("nested changes", () => {
         (b[0] as number[][])[0] = [1];
         (a[0] as number[][])[0] = [1];
         expect(diff(a, b)).toEqual([]);
+    });
+});
+
+describe("diff - repeated elements", () => {
+    const divider = { type: "divider" };
+    const list: Json[] = Array.from({ length: 100 }, (_, id) => (id % 5 === 0 ? divider : { type: "row", id }));
+
+    test.each([
+        ["the first element removed", list.slice(1)],
+        ["the last element removed", list.slice(0, -1)],
+        ["a divider removed", list.toSpliced(50, 1)],
+        ["a divider added in front", [divider, ...list]],
+        ["a row added in front", [{ type: "row", id: -1 }, ...list]],
+    ] as [string, Json[]][])("%s takes one operation", (_, changed) => {
+        const patch = diff(list, changed);
+        expect(patch).toHaveLength(1);
+        expect(apply(list, patch)).toEqual(changed);
+    });
+
+    test("changes far apart do not affect the elements in between", () => {
+        const changed = list.toSpliced(70, 1).toSpliced(2, 1);
+        const patch = diff(list, changed);
+        expect(patch.map((op) => op.op)).toEqual(["remove", "remove"]);
+        expect(apply(list, patch)).toEqual(changed);
+    });
+
+    test("prefers the neighbours of an element over the first equal one", () => {
+        expect(diff(["a", "b", "a"], ["b", "a"])).toEqual([{ op: "remove", path: "/0" }]);
+    });
+});
+
+describe("diff - copying a value that only shares a hash", () => {
+    test("adds the value instead of copying and correcting a different one", () => {
+        expect(hash("b6")).toBe(hash("dp"));
+        expect(diff({ a: "b6" }, { a: "b6", z: "dp" })).toEqual([{ op: "add", path: "/z", value: "dp" }]);
+    });
+
+    test("corrects a copy of the same source only once with a custom hash", () => {
+        const byId = (val: Json) =>
+            val !== null && typeof val === "object" && "id" in val ? hash(val.id as Json) : hash(val);
+        const large = { id: 1, ...Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, i])) };
+        const changed = [large, ...Array.from({ length: 20 }, () => ({ id: 1 }))];
+        const patch = diff([0], changed, { hash: byId });
+        expect(apply([0], patch)).toEqual(changed);
+        expect(patch.length).toBeLessThan(75);
     });
 });
