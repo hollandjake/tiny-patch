@@ -60,6 +60,23 @@ describe("Empty string keys", () => {
     });
 });
 
+describe("The key '-' of an object", () => {
+    test.for([
+        [["+", "/-", 2], { "-": 2, a: 0 }],
+        [["-", "/-"], { a: 0 }],
+        [["~", "/-", 2], { "-": 2, a: 0 }],
+        [["?", "/-", 1], { "-": 1, a: 0 }],
+        [["^", "/-", "/a"], { "-": 1, a: 1 }],
+        [[">", "/a", "/-"], { "-": 0 }],
+    ] as [Op, Json][])("%j", ([op, expected]) => {
+        expect(apply({ "-": 1, a: 0 }, [op])).toEqual(expected);
+    });
+
+    test("replacing it when it is missing is rejected", () => {
+        expect(() => apply({ a: 1 }, [["~", "/-", 2]])).toThrow(MissingError);
+    });
+});
+
 describe("Array indices", () => {
     test.for(["-1", "-0", "01", "00", "1e0", "1.5", "0x1", " 1", "+1", "foo", "Infinity"])(
         "malformed index %j is rejected by every operation",

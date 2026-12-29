@@ -105,9 +105,14 @@ describe("evaluatePointer", () => {
             expect(evaluatePointer(["a", "-"], root, true)).toEqual([root.a, "2", 30]);
         });
 
-        test("throws PointerError when '-' is used on a non-array", () => {
-            const root = { a: { b: 1 } };
-            expect(() => evaluatePointer(["a", "-"], root)).toThrow(PointerError);
+        test("is an ordinary key of an object", () => {
+            const root = { a: { "-": 1 } };
+            expect(evaluatePointer(["a", "-"], root, true)).toEqual([root.a, "-", 1]);
+            expect(() => evaluatePointer(["-"], root, true)).toThrow(MissingError);
+        });
+
+        test("throws PointerError when used on a primitive", () => {
+            expect(() => evaluatePointer(["a", "-"], { a: 1 })).toThrow(PointerError);
         });
     });
 
