@@ -972,6 +972,127 @@ describe("few changes in an array", () => {
     });
 });
 
+describe("hashing only the changed part of an array", () => {
+    const row = (id: number) => ({ id, name: `user ${id}`, n: { x: id } });
+    const rows = Array.from({ length: 40 }, (_, id) => row(id));
+    const remove = (from: number, count: number, list: Json[]) => list.toSpliced(from, count);
+    const patchFor = (a: Json[], b: Json[], options?: DiffOptions) => {
+        deepFreeze(a);
+        deepFreeze(b);
+        const patch = diff(a, b, options);
+        expect(apply(a, patch)).toEqual(b);
+        expect(apply(a, diff(a, structuredClone(b), options))).toEqual(b);
+        return patch;
+    };
+
+    test("keeps elements aligned after scattered insertions and removals", () => {
+        const changed = remove(30, 1, rows.toSpliced(20, 0, row(100), row(101)).toSpliced(5, 2));
+        expect(patchFor(rows, changed)).toEqual([
+            { op: "remove", path: "/5" },
+            { op: "remove", path: "/5" },
+            { op: "add", path: "/18", value: row(100) },
+            { op: "add", path: "/19", value: row(101) },
+            { op: "remove", path: "/30" },
+        ]);
+    });
+
+    test.each([3, 4, 5, 12])("finds two separate blocks of %i added or removed elements", (count) => {
+        const block = Array.from({ length: count }, (_, i) => row(100 + i));
+        const added = rows.toSpliced(25, 0, ...block);
+        expect(patchFor(rows, remove(3, count, added)).map(({ op }) => op)).toEqual([
+            ...block.map(() => "remove" as const),
+            ...block.map(() => "add" as const),
+        ]);
+        expect(patchFor(rows, remove(3, count, remove(25, count, rows)))).toHaveLength(2 * count);
+    });
+
+    test.each([4, 5, 8, 9, 10])("replaces all of %i elements in place", (count) => {
+        const a = rows.slice(0, count);
+        const patch = patchFor(
+            a,
+            a.map((value) => ({ ...value, name: "new" })),
+        );
+        expect(patch).toEqual(a.map((_, i) => ({ op: "replace", path: `/${i}/name`, value: "new" })));
+    });
+
+    test("gives up aligning when nothing lines up, and still finds the end", () => {
+        const others = Array.from({ length: 20 }, (_, i) => row(100 + i));
+        expect(patchFor(rows, [...others, ...rows])).toHaveLength(20);
+        expect(patchFor(rows.slice(0, 20), others)).toHaveLength(60);
+    });
+
+    test.each([1, 7, 8, 9, 20])("copies an element equal to an aligned one among %i added ones", (count) => {
+        const added = Array.from({ length: count }, (_, i) => (i === count - 1 ? rows[2] : row(100 + i)));
+        const patch = patchFor(rows, [...rows, ...added]);
+        expect(patch.at(-1)).toEqual({ op: "copy", from: "/2", path: `/${39 + count}` });
+        expect(patch.slice(0, -1).every(({ op }) => op === "add")).toBe(true);
+    });
+
+    test.each([1, 7, 8, 9])("moves an element that is also removed, next to %i edits", (count) => {
+        const edited = rows.map((value) =>
+            value.id >= 10 && value.id < 10 + count ? { ...value, name: "new" } : value,
+        );
+        const patch = patchFor(rows, [...edited.slice(1), rows[0]]);
+        expect(patch.filter(({ op }) => op === "move")).toHaveLength(1);
+        expect(patch).toHaveLength(1 + count);
+    });
+
+    test("copies a repeated element, whichever of the two lines up", () => {
+        const [a, b, c, d] = rows;
+        expect(patchFor([a, b, c], [a, a, b])).toEqual([
+            { op: "copy", from: "/0", path: "/1" },
+            { op: "remove", path: "/3" },
+        ]);
+        expect(patchFor([a, b], [d, a, b, b])).toEqual([
+            { op: "add", path: "/0", value: d },
+            { op: "copy", from: "/2", path: "/3" },
+        ]);
+    });
+
+    test("one element between two changes is not enough to keep it in place", () => {
+        expect(patchFor([null, 1, 2, null, 3, 4, 5], [2, null, 3, 4, 5, null, 1])).toEqual([
+            { op: "move", from: "/0", path: "/6" },
+            { op: "move", from: "/0", path: "/6" },
+        ]);
+    });
+
+    test("repeated values do not hide a moved block", () => {
+        const list: Json[] = Array.from({ length: 60 }, (_, i) => (i % 3 === 0 ? null : row(i)));
+        expect(patchFor(list, [...list.slice(7), ...list.slice(0, 7)])).toHaveLength(7);
+    });
+
+    test("a custom hash decides alone, also when equal elements line up", () => {
+        const patch = patchFor(rows, remove(3, 1, rows), { hash: () => 1 });
+        expect(patch.at(-1)).toEqual({ op: "remove", path: "/39" });
+        const seen = new Set<Json>();
+        const byId = (value: Json) => {
+            seen.add(value);
+            return hash((value as { id: number }).id);
+        };
+        diff(rows, [...rows, row(100), row(101)], { hash: byId });
+        expect(rows.every((value) => seen.has(value))).toBe(true);
+    });
+
+    test("added keys can copy from aligned elements, at their new position", () => {
+        const list = [...rows.slice(1, 20), ...rows.slice(22)];
+        expect(diff({ k: {}, list: rows }, { k: { z: rows[30] }, list })).toContainEqual({
+            op: "copy",
+            from: "/list/27",
+            path: "/k/z",
+        });
+    });
+
+    test("every combination of small changes can be applied", () => {
+        const values: Json[] = [null, 1, row(1), row(2)];
+        const lists: Json[][] = [[]];
+        for (let i = 0; i < lists.length && lists[i].length < 4; i++) {
+            for (const value of values) lists.push([...lists[i], value]);
+        }
+        const failed = lists.flatMap((a) => lists.filter((b) => !deepEquals(apply(a, diff(a, b)), b)));
+        expect(failed).toEqual([]);
+    });
+});
+
 describe("nested changes", () => {
     const counted = (v: Json, onRead: () => void) =>
         Object.defineProperty({}, "v", {

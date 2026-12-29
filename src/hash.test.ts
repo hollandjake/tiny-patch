@@ -234,6 +234,13 @@ describe("sortedHashArray", () => {
         expect(sortedHashArray([], ctx)).toEqual([]);
     });
 
+    test("skips the elements that are already matched", () => {
+        const input = ["a", "b", "c", "d"];
+        const result = sortedHashArray(input, { hash, cache: new WeakMap() }, Int32Array.of(0, -1, 5, -1));
+        expectSortedByHash(result);
+        expect(result.map(({ index }) => index).sort()).toEqual([1, 3]);
+    });
+
     test("sorts a small array (insertion-sort path) by hash and preserves value/index", () => {
         const ctx: HashContext = { hash, cache: new WeakMap() };
         const input: Json[] = ["e", "d", "c", "b", "a", 1, 2, true, null, {}];

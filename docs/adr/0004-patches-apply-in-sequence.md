@@ -10,7 +10,7 @@ Each operation in a patch sees the document as the previous ones left it, so `di
 
 ## Why array patches are right and short
 
-Elements are matched first. One that appears once on both sides is matched with itself. After that, the neighbours of matched elements are matched if they are equal, and the start and end of the array count as matched. What is left goes in order: the first old element with a hash to the first new one with it, and so on.
+Elements are matched first. With the default hash, runs of elements that line up (ADR 0002) are matched before anything else. A single one between two changes doesn't count: common values such as `null` line up by accident, which made patches 6% longer for random lists with many repeats. Of the others, one that appears once on both sides is matched with itself. After that, the neighbours of matched elements are matched if they are equal, and the start and end of the array count as matched. What is left goes in order: the first old element with a hash to the first new one with it, and so on.
 
 `transformArray` then fills the new array from the start. Before index `i`, everything is final. The old elements that are still waiting come after it. At each index it does one of these:
 

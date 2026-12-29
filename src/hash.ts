@@ -187,16 +187,21 @@ function sortPacked(packed: Float64Array): void {
     }
 }
 
-export function sortedHashArray<T>(a: readonly T[], ctx: HashContext): HashedValue<T>[] {
-    const n = a.length;
-    if (n > MAX_PACKED_LENGTH) {
+export function sortedHashArray<T>(a: readonly T[], ctx: HashContext, matches?: Int32Array): HashedValue<T>[] {
+    if (a.length > MAX_PACKED_LENGTH) {
         return a
             .map((value, index) => ({ value, index, hash: cachedHash(value, ctx) >>> 0 }))
+            .filter(({ index }) => matches === undefined || matches[index] === -1)
             .sort((x, y) => x.hash - y.hash);
     }
 
-    const packed = new Float64Array(n);
-    for (let i = 0; i < n; i++) packed[i] = (cachedHash(a[i] as T, ctx) >>> 0) * MAX_PACKED_LENGTH + i;
+    let n = 0;
+    let packed = new Float64Array(a.length);
+    for (let i = 0, l = a.length; i < l; i++) {
+        if (matches === undefined || matches[i] === -1)
+            packed[n++] = (cachedHash(a[i] as T, ctx) >>> 0) * MAX_PACKED_LENGTH + i;
+    }
+    if (n < packed.length) packed = packed.subarray(0, n);
     sortPacked(packed);
 
     const out: HashedValue<T>[] = new Array(n);
