@@ -393,6 +393,10 @@ function move(
 
     const [fromParent, fromKey, fromValue] = evaluatePointer(fromTokens, target, true, run?.lists);
 
+    if (fromTokens.length < toTokens.length && fromTokens.every((token, i) => token === toTokens[i])) {
+        throw new MissingError(toTokens);
+    }
+
     if (preserveKeyOrder && !Array.isArray(fromParent) && fromTokens.length === toTokens.length) {
         const [toParent, toKey] = evaluatePointer(toTokens, target, false, run?.lists);
 
