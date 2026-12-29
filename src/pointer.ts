@@ -1,3 +1,4 @@
+import type { BlockList } from "./blockList";
 import { MissingError, PointerError } from "./error";
 import type { Json, JsonArray, JsonObject } from "./types";
 import { hasOwn } from "./utils";
@@ -47,19 +48,28 @@ export function encodeSegment(str: string) {
     return str;
 }
 
+export type OpenLists = Map<JsonArray, BlockList>;
+
 type Root<V> = [parent: Json | undefined, key: undefined, value: V];
 type Member<V> = [parent: JsonObject | JsonArray, key: string, value: V];
 
-export function evaluatePointer(tokens: string[], a: Json | undefined, existCheck: true): Root<Json> | Member<Json>;
+export function evaluatePointer(
+    tokens: string[],
+    a: Json | undefined,
+    existCheck: true,
+    lists?: OpenLists,
+): Root<Json> | Member<Json>;
 export function evaluatePointer(
     tokens: string[],
     a: Json | undefined,
     existCheck?: boolean,
+    lists?: OpenLists,
 ): Root<Json | undefined> | Member<Json | undefined>;
 export function evaluatePointer(
     tokens: string[],
     a: Json | undefined,
     existCheck?: boolean,
+    lists?: OpenLists,
 ): Root<Json | undefined> | Member<Json | undefined> {
     let parent: JsonObject | JsonArray | undefined;
     let key: string | undefined;
@@ -72,17 +82,20 @@ export function evaluatePointer(
         if (typeof value !== "object") throw new PointerError(`Invalid key '${key}' for ${value}`);
 
         parent = value;
-        if (key === "-" && Array.isArray(parent)) {
-            const arrayKey = existCheck ? parent.length - 1 : parent.length;
-            value = parent[arrayKey];
-            key = String(arrayKey);
-        } else if (Array.isArray(parent)) {
-            const arrayKey = Number(key);
-            if (!(arrayKey >= 0) || arrayKey % 1 !== 0 || String(arrayKey) !== key) {
-                throw new PointerError(`Invalid key '${key}' for ${parent}`);
+        if (Array.isArray(parent)) {
+            const list = lists === undefined || lists.size === 0 ? undefined : lists.get(parent);
+            const length = list === undefined ? parent.length : list.length;
+            const arrayKey = key === "-" ? length - (existCheck ? 1 : 0) : Number(key);
+            if (key === "-") {
+                key = String(arrayKey);
+            } else {
+                if (!(arrayKey >= 0) || arrayKey % 1 !== 0 || String(arrayKey) !== key) {
+                    if (lists !== undefined) for (const open of lists.values()) open.close();
+                    throw new PointerError(`Invalid key '${key}' for ${parent}`);
+                }
+                if (existCheck && arrayKey >= length) throw new MissingError(tokens);
             }
-            if (existCheck && arrayKey >= parent.length) throw new MissingError(tokens);
-            value = parent[arrayKey];
+            value = list === undefined ? parent[arrayKey] : list.get(arrayKey);
         } else {
             if (key === "__proto__") throw new PointerError(`Forbidden key '__proto__' in pointer '${tokens}'`);
             if (existCheck && !hasOwn(parent, key)) throw new MissingError(tokens);
