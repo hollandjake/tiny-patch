@@ -55,7 +55,7 @@ export function diff(
 
     for (let i = 0, l = pendingPatch.length; i < l; i++) {
         const patch = pendingPatch[i] as PendingOp;
-        if (patch.op === "remove") delete patch.value;
+        if (patch.op === "remove") pendingPatch[i] = { op: "remove", path: patch.path };
     }
 
     const patch = pendingPatch as Maxi.Patch;
