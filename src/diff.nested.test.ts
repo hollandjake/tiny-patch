@@ -118,6 +118,18 @@ describe("diff of deeply nested arrays", () => {
         expect(apply(from, patch)).toEqual(to);
     });
 
+    test("finds every rename after a list lost elements", () => {
+        const keys = (prefix: string) =>
+            Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`${prefix}${i}`, i + 0.5]));
+        const from: Json = { renamed: keys("old"), list: [1, 2, 3, 4, 5] };
+        const to: Json = { renamed: keys("new"), list: [5] };
+        const patch = diff(from, to);
+
+        expect(patch.filter(({ op }) => op === "move")).toHaveLength(12);
+        expect(patch).toHaveLength(16);
+        expect(apply(from, patch)).toEqual(to);
+    });
+
     test("skips a repeated value that an earlier array element lost", () => {
         const keys = (prefix: string) =>
             Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`${prefix}${i}`, true]));
