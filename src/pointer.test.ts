@@ -6,9 +6,6 @@ import type { Json } from "./types";
 describe("decodePointer", () => {
     test.each([
         ["", []],
-        // Note: "/" decodes to [] (same as ""), not [""] - an empty path segment is treated as
-        // "no token" (matching the naive split().filter(Boolean) approach this loop optimizes),
-        // so a pointer to a member literally named "" is indistinguishable from the root pointer.
         ["/", []],
         ["/a", ["a"]],
         ["/a/b", ["a", "b"]],

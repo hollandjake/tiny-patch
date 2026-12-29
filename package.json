@@ -42,8 +42,8 @@
     "scripts": {
         "bench": "for f in src/*.bench.ts; do node --experimental-strip-types --import ./bench.hooks.mjs $f || exit 1; done",
         "build": "bun build.js",
-        "check": "bun lint --max-warnings=0 && bun fmt --check",
-        "check:fix": "bun lint --fix --max-warnings=0; bun fmt",
+        "check": "bun lint --no-inline-config --max-warnings=0 && bun fmt --check",
+        "check:fix": "bun lint --no-inline-config --fix --max-warnings=0; bun fmt",
         "test": "bun test",
         "test:coverage": "bun test --coverage",
         "test:watch": "bun test --watch",

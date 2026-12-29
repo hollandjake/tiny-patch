@@ -1,11 +1,8 @@
-# node
 node_modules
 
-# output
 dist
 coverage
 
-# hidden files
 .*
 !.gitignore
 !.github

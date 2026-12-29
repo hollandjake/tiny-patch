@@ -4,9 +4,6 @@ import { deepFreeze } from "./deepFreeze";
 import { MissingError } from "./error";
 import type { Json } from "./types";
 
-/**
- * https://datatracker.ietf.org/doc/html/rfc6902#appendix-A
- */
 describe("Spec Compliance", () => {
     test("A.1 - Adding an Object Member", () => {
         const a = { foo: "bar" };
@@ -147,8 +144,6 @@ describe("Extended Spec", () => {
         });
 
         test("move from the root removes the root first, then fails to resolve the destination against it", () => {
-            // The root itself becomes undefined the instant it's removed (matching remove-root's own
-            // behavior above) - so "to" can never resolve into it if "to" is anything but the root.
             const a = { foo: {} };
             expect(() => apply(a, [{ op: "move", from: "", path: "/foo" }])).toThrow(MissingError);
         });
@@ -206,7 +201,6 @@ describe("readonly support", () => {
         const a = deepFreeze<Json>({ foo: "bar", nested: { list: [1, 2, 3] } });
         const result = apply(a, [{ op: "add", path: "/baz", value: "qux" }]);
         expect(result).toEqual({ foo: "bar", nested: { list: [1, 2, 3] }, baz: "qux" });
-        // the frozen source is left untouched
         expect(a).toEqual({ foo: "bar", nested: { list: [1, 2, 3] } });
     });
 

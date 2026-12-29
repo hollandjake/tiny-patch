@@ -9,7 +9,6 @@ const EVIL = '{"__proto__":{"polluted":1}}';
 const isPolluted = () => Object.hasOwn(Object.prototype, "polluted");
 
 afterEach(() => {
-    // Keep a regression in one test from leaking into the others
     delete (Object.prototype as unknown as Record<string, unknown>).polluted;
 });
 

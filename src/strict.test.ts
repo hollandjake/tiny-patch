@@ -57,7 +57,6 @@ describe("Array indices", () => {
         ["replace with -", ["~", "/-", "x"]],
         ["remove", ["-", "/2"]],
         ["copy", ["^", "/0", "/3"]],
-        // The value is removed first, which leaves a single element
         ["move", [">", "/0", "/2"]],
     ] as [string, Op][])("out-of-bounds %s is rejected", ([, op]) => {
         expect(() => apply([1, 2], [op])).toThrow(MissingError);

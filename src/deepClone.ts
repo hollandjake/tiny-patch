@@ -1,14 +1,6 @@
 import type { DeepMutable, DeepReadonly, Json, JsonArray, JsonObject } from "./types";
 import { setOwn } from "./utils";
 
-/**
- * Creates a deep clone of the given JSON-compatible value.
- *
- * This has been heavily optimized for performance inside a JS runtime.
- *
- * @param val - The JSON-compatible value to be cloned. Can also be undefined.
- * @return A deep clone of the input value, or `undefined` if the input is `undefined`.
- */
 export function deepClone<T extends Json | undefined>(val: DeepReadonly<T>): DeepMutable<T>;
 export function deepClone<T extends Json | undefined>(val: T): DeepMutable<T>;
 export function deepClone<T extends Json | undefined>(val: T): DeepMutable<T> {
@@ -16,23 +8,10 @@ export function deepClone<T extends Json | undefined>(val: T): DeepMutable<T> {
     return cloneRecursive(val) as DeepMutable<T>;
 }
 
-/**
- * Fast path: plain recursion lets the JIT inline and monomorphize the call,
- * which beats any manual stack bookkeeping for every realistic (non-pathological)
- * input - see src/deepClone.micro.bench.ts. Past MAX_RECURSION_DEPTH it
- * hands the remaining subtree to the iterative fallback, so pathologically
- * deep chains are handled without ever risking a stack overflow or redoing work.
- * Only the top-level deepClone() may receive undefined - Json never contains it
- * at any nested depth, so this helper's signature doesn't accept it either.
- */
 function cloneRecursive<T extends Json>(val: T): T {
     if (typeof val !== "object" || val === null) return val;
     try {
         if (Array.isArray(val)) {
-            // slice() is a native bulk copy that also pre-sets the destination's
-            // element storage kind, then we only recurse into the object-valued
-            // elements. For primitive-heavy arrays this is a near-pure native copy
-            // (up to ~1.7x faster than element-by-element assignment);
             const out: JsonArray = val.slice();
             for (let i = 0, l = out.length; i < l; i++) {
                 const value = out[i];
@@ -45,8 +24,6 @@ function cloneRecursive<T extends Json>(val: T): T {
         for (const key in val) {
             const value = val[key];
             const cloned = value !== null && typeof value === "object" ? cloneRecursive(value) : value;
-            // The check is inlined because calling setOwn() for every key measured 15-50% slower on
-            // the deepClone benchmarks; only the one key that needs it pays for the call.
             if (key === "__proto__") setOwn(out, key, cloned);
             else out[key] = cloned;
         }
@@ -57,26 +34,10 @@ function cloneRecursive<T extends Json>(val: T): T {
     }
 }
 
-// Safe fallback for pathologically deep input: an explicit stack keeps memory
-// usage on the heap instead of the call stack, so depth is bounded only by
-// available memory. Like cloneRecursive, this only ever operates on Json (no
-// undefined) since it's only reachable via nested (never top-level) values.
-//
-// Frames are tuples, not objects: on V8 (this package's actual runtime target -
-// see engines in package.json) indexed tuple access consistently beats property
-// access on an equivalent-shape object here (~10-35% faster on deep fixtures,
-// see src/deepClone.micro.bench.ts) since it avoids hidden-class/property lookup
-// entirely. The effect isn't universal across engines (noise-level on Bun/JSC),
-// but never regresses, so the tuple form wins as the default.
 type Frame =
     | [source: JsonArray, target: JsonArray, keys: undefined, index: number]
     | [source: JsonObject, target: JsonObject, keys: string[], index: number];
 
-// Pushes a frame for `value` sized/typed to match, returning its target so the
-// caller can wire it into the parent. Building both tuple slots (source/target,
-// keys) from the same `Array.isArray` check is what lets the Frame union stay a
-// real discriminated union instead of a manual pairing enforced by convention -
-// every push site goes through here, so the pairing can't drift.
 function pushFrame(stack: Frame[], value: JsonObject | JsonArray): JsonObject | JsonArray {
     if (Array.isArray(value)) {
         const target: JsonArray = [];
@@ -88,8 +49,6 @@ function pushFrame(stack: Frame[], value: JsonObject | JsonArray): JsonObject | 
     return target;
 }
 
-// Only ever called from cloneRecursive's catch block with the same `val` that already passed its
-// `typeof val !== "object" || val === null` guard before entering the try - no need to repeat it.
 function cloneIterative<T extends Json>(val: T): T {
     const stack: Frame[] = [];
     const root = pushFrame(stack, val as JsonObject | JsonArray);

@@ -4,15 +4,6 @@ import { deepClone } from "./deepClone";
 import { deepEquals } from "./deepEquals";
 import type { Json, JsonArray, JsonObject } from "./types";
 
-/**
- * Compares deepClone against the two common built-in alternatives:
- * - JSON.parse(JSON.stringify(x)) - the classic "free" deep clone
- * - structuredClone(x) - the native, spec'd deep clone (also handles non-JSON
- *   types, which is irrelevant here since every fixture is plain Json)
- *
- * Run every benchmark via `bun run bench`.
- */
-
 const providers = {
     deepClone: (val: Json) => deepClone(val),
     "JSON.parse(JSON.stringify)": (val: Json) => JSON.parse(JSON.stringify(val)),
@@ -58,7 +49,6 @@ const fixtures = {
     "deep chain (depth 1k)": buildDeepChain(1_000),
 } satisfies Record<string, Json>;
 
-// Sanity check correctness before benchmarking - all providers must agree.
 for (const [fixtureName, fixture] of Object.entries(fixtures)) {
     for (const [providerName, provider] of Object.entries(providers)) {
         const actual = provider(deepClone(fixture));

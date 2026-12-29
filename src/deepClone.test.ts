@@ -3,13 +3,10 @@ import { deepClone } from "./deepClone";
 import { deepFreeze } from "./deepFreeze";
 import type { DeepReadonly, Json } from "./types";
 
-// Recursively assert that Object.keys() yields the identical sequence at every
-// object node - i.e. the clone is order-consistent with the source.
 function expectSameKeyOrder(source: Json, clone: Json, path = "$"): void {
     const stack: Array<{ source: Json; clone: Json; path: string }> = [{ source, clone, path }];
 
     while (stack.length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the loop only runs while the stack is non-empty
         const { source: currentSource, clone: currentClone, path: currentPath } = stack.pop()!;
 
         if (currentSource === null || typeof currentSource !== "object") continue;
@@ -99,15 +96,6 @@ describe("deepClone", () => {
         });
 
         test("is order-consistent for integer-like keys (canonicalised identically in source and clone)", () => {
-            // Per ECMAScript OrdinaryOwnPropertyKeys, every plain object enumerates
-            // array-index keys ("1", "2", "10") in ascending numeric order *before*
-            // string keys ("name", "01") in insertion order. This canonicalisation is
-            // applied to the SOURCE the moment it is built, so there is no author-time
-            // "10","2","1" order for any clone to preserve - and JSON.parse/stringify,
-            // object spread, and Object.assign all behave identically. Returning plain
-            // JSON objects, deepClone is therefore order-consistent with the source by
-            // construction; true integer-key insertion order would require a Map (not a
-            // JSON value). See the "10","2","1" -> "1","2","10" reordering below.
             const src: Json = { "10": 1, "2": 2, "1": 3, name: 4, "01": 5 };
             const out = deepClone(src);
             expect(Object.keys(out)).toEqual(Object.keys(src));
@@ -116,15 +104,6 @@ describe("deepClone", () => {
     });
 
     describe("iterative fallback (fault injection)", () => {
-        // A genuine stack overflow does happen naturally well within this suite's depths (see the
-        // "large scale" test above - measured at ~20-30k levels on this project's actual runtime),
-        // but relying on stack depth to trigger it here would make these tests flaky across
-        // engines/machines with different stack budgets. So these tests instead deliberately
-        // inject the failure condition cloneRecursive's try/catch is designed to handle: a getter
-        // that throws RangeError exactly once (simulating "the stack overflowed partway through
-        // this subtree"), then returns normally afterwards (simulating that cloneIterative's
-        // explicit-stack traversal doesn't add call-stack pressure, so once the fallback engages,
-        // further access to the same data succeeds).
         function makeOnceThrowingValue(realValue: Json): Json {
             let thrown = false;
             return Object.defineProperty({}, "trap", {
@@ -184,23 +163,12 @@ describe("deepClone - readonly support", () => {
             clone.a.b = 2;
         }).not.toThrow();
         expect(clone.a.b).toBe(2);
-        // the frozen source is untouched
         expect(src.a.b).toBe(1);
     });
 
     test("accepts a readonly-typed value without a cast", () => {
-        // Note: the value must be typed as `DeepReadonly<...>` via a literal (contextual typing)
-        // rather than produced by a generic `deepFreeze<T>(val: T): DeepReadonly<T>` helper -
-        // TypeScript's inference for `MaybeReadonly<T>` parameters does not reliably narrow T
-        // back to the mutable shape in that case, so such a helper's output fails to type-check
-        // against `MaybeReadonly<Json>`-based signatures even though the runtime shape is fine.
         const src: DeepReadonly<{ a: number; b: string[] }> = deepFreeze({ a: 1, b: ["x"] });
-        // this is a compile-time check: deepClone must accept `src` as-is (no cast/error)
         const clone = deepClone(src);
-        // NOTE: generic inference for a `DeepReadonly<T>`-typed argument does not narrow T back
-        // to `{ a: number; b: string[] }` here - it widens to the `Json` constraint, so `clone`'s
-        // type is the broad `DeepMutable<Json | undefined>`, not the specific input shape. Flagged
-        // to the user as a follow-up rather than encoded as intended behavior.
         expectTypeOf(clone).not.toBeNever();
         expect(clone).toEqual({ a: 1, b: ["x"] });
     });

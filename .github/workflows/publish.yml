@@ -29,4 +29,4 @@ jobs:
       - name: NPM Publish
         run: npm publish
         env:
-          NODE_AUTH_TOKEN: "" # To disable NPM Token authentication and use OIDC authentication
+          NODE_AUTH_TOKEN: ""

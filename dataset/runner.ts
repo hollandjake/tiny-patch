@@ -14,13 +14,6 @@ import rfc6902 from "rfc6902";
 import hashToNum from "string-hash";
 import * as tinypatch from "tiny-patch";
 
-// json-diff-rfc6902 always falls back to obj.id/_id/answer_id/title as an implicit identity
-// key before hashing full content - even with no HASH_ID option passed - which lets it match
-// array elements across content changes for free. tinypatch's hash is intentionally pure
-// content-based with no such heuristic (see memory: feedback-hash-no-heuristics), so this
-// patches json-diff-rfc6902 down to the same pure-content hashing for a fair comparison.
-// `hashObject.hash` is looked up dynamically on every diff() call (not captured at require
-// time), so overwriting the export here is picked up transparently.
 hashObject.hash = (obj: unknown) => hashToNum(JSON.stringify(obj));
 
 const ITERATIONS = 10;

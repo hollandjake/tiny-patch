@@ -1,13 +1,16 @@
 [fmt]
 tabWidth = 4
 printWidth = 120
-ignorePatterns = ["**/*.md", "**/*.yml", "dataset/**/*.json", "dataset/**/*.svg"]
+ignorePatterns = ["eslint-suppressions.json", "**/*.md", "**/*.yml", "dataset/**/*.json", "dataset/**/*.svg"]
 
 [fmt.sortImports]
 newlinesBetween = false
 
-# Bun's default rules, plus the checks that are stricter than them
+[lint]
+plugins = ["./lint/plugin.js"]
+
 [lint.rules]
+"local/no-comments" = "error"
 "array-callback-return" = "error"
 "default-case-last" = "error"
 "eqeqeq" = ["error", "always", { null = "ignore" }]
