@@ -1,5 +1,5 @@
 import { MissingError, PointerError } from "./error";
-import type { Json } from "./types";
+import type { Json, JsonArray, JsonObject } from "./types";
 import { hasOwn } from "./utils";
 
 const TILDE = 126;
@@ -47,30 +47,36 @@ export function encodeSegment(str: string) {
     return str;
 }
 
+type Root<V> = [parent: Json | undefined, key: undefined, value: V];
+type Member<V> = [parent: JsonObject | JsonArray, key: string, value: V];
+
+export function evaluatePointer(tokens: string[], a: Json | undefined, existCheck: true): Root<Json> | Member<Json>;
 export function evaluatePointer(
     tokens: string[],
     a: Json | undefined,
     existCheck?: boolean,
-): [parent: Json | undefined, key: string | number | undefined, value: Json] {
-    let parent = a;
-    let key: string | number | undefined;
+): Root<Json | undefined> | Member<Json | undefined>;
+export function evaluatePointer(
+    tokens: string[],
+    a: Json | undefined,
+    existCheck?: boolean,
+): Root<Json | undefined> | Member<Json | undefined> {
+    let parent: JsonObject | JsonArray | undefined;
+    let key: string | undefined;
     let value = a;
 
     for (let i = 0, l = tokens.length; i < l; i++) {
-        parent = value;
-        if (parent === undefined || parent === null) throw new MissingError(tokens);
-
-        if (typeof parent !== "object") throw new PointerError(`Invalid key '${tokens[i]}' for ${parent}`);
+        if (value === undefined || value === null) throw new MissingError(tokens);
 
         key = tokens[i];
+        if (typeof value !== "object") throw new PointerError(`Invalid key '${key}' for ${value}`);
+
+        parent = value;
         if (key === "-") {
-            if (Array.isArray(parent)) {
-                const arrayKey = existCheck ? parent.length - 1 : parent.length;
-                value = parent[arrayKey];
-                key = String(arrayKey);
-            } else {
-                throw new PointerError(`Invalid key '-' for ${parent}`);
-            }
+            if (!Array.isArray(parent)) throw new PointerError(`Invalid key '-' for ${parent}`);
+            const arrayKey = existCheck ? parent.length - 1 : parent.length;
+            value = parent[arrayKey];
+            key = String(arrayKey);
         } else if (Array.isArray(parent)) {
             const arrayKey = Number(key);
             if (!(arrayKey >= 0) || arrayKey % 1 !== 0 || String(arrayKey) !== key) {
@@ -81,11 +87,11 @@ export function evaluatePointer(
         } else {
             if (key === "__proto__") throw new PointerError(`Forbidden key '__proto__' in pointer '${tokens}'`);
             if (existCheck && !hasOwn(parent, key)) throw new MissingError(tokens);
-            value = parent[key as never];
+            value = parent[key];
         }
     }
 
     if (existCheck && value === undefined) throw new MissingError(tokens);
 
-    return [parent, key, value as Json];
+    return parent === undefined || key === undefined ? [a, undefined, value] : [parent, key, value];
 }

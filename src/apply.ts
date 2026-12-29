@@ -3,7 +3,7 @@ import { deepEquals } from "./deepEquals";
 import { InvalidOperationError, MissingError, TestError } from "./error";
 import { maximize, type Patch } from "./patch";
 import { decodePointer, evaluatePointer } from "./pointer";
-import type { Json, JsonObject, MaybeReadonly } from "./types";
+import type { Json, JsonArray, JsonObject, MaybeReadonly } from "./types";
 import { hasOwn, setOwn } from "./utils";
 
 export interface ApplyOptions {
@@ -58,28 +58,21 @@ function add(target: Json | undefined, path: string, value: Json): Json | undefi
     const tokens = decodePointer(path);
     value = deepClone(value);
 
-    const [obj, key] = evaluatePointer(tokens, target);
+    const [parent, key] = evaluatePointer(tokens, target);
+    if (key === undefined) return value;
 
-    return addAt(target, tokens, obj, key, value);
+    addAt(tokens, parent, key, value);
+    return target;
 }
 
-function addAt(
-    target: Json | undefined,
-    tokens: string[],
-    obj: Json | undefined,
-    key: string | number | undefined,
-    value: Json,
-): Json | undefined {
-    if (tokens.length === 0 && key === undefined) return value;
-
-    if (Array.isArray(obj)) {
-        if (Number(key) > obj.length) throw new MissingError(tokens);
-        obj.splice(key as number, 0, value);
+function addAt(tokens: string[], parent: JsonObject | JsonArray, key: string, value: Json): void {
+    if (Array.isArray(parent)) {
+        const index = Number(key);
+        if (index > parent.length) throw new MissingError(tokens);
+        parent.splice(index, 0, value);
     } else {
-        obj![key as keyof typeof obj] = value as never;
+        parent[key] = value;
     }
-
-    return target;
 }
 
 function remove(target: Json | undefined, path: string): Json | undefined {
@@ -87,26 +80,21 @@ function remove(target: Json | undefined, path: string): Json | undefined {
 
     if (tokens.length === 0) return undefined;
 
-    const [obj, key] = evaluatePointer(tokens, target, true);
+    const [parent, key] = evaluatePointer(tokens, target, true);
+    if (key === undefined) return undefined;
 
-    return removeAt(target, tokens, obj, key);
+    removeAt(parent, key);
+    return target;
 }
 
-function removeAt(
-    target: Json | undefined,
-    tokens: string[],
-    obj: Json | undefined,
-    key: string | number | undefined,
-): Json | undefined {
-    if (tokens.length === 0) return undefined;
+function removeAt(parent: JsonObject | JsonArray, key: string): void {
+    if (Array.isArray(parent)) parent.splice(Number(key), 1);
+    else delete parent[key];
+}
 
-    if (Array.isArray(obj)) {
-        obj.splice(key as number, 1);
-    } else {
-        delete obj?.[key as never];
-    }
-
-    return target;
+function replaceAt(parent: JsonObject | JsonArray, key: string, value: Json): void {
+    if (Array.isArray(parent)) parent[Number(key)] = value;
+    else parent[key] = value;
 }
 
 function replace(target: Json | undefined, path: string, value: Json): Json | undefined {
@@ -115,12 +103,11 @@ function replace(target: Json | undefined, path: string, value: Json): Json | un
 
     if (tokens.length === 0) return value;
 
-    const [obj, key] = evaluatePointer(tokens, target, true);
+    const [parent, key] = evaluatePointer(tokens, target, true);
 
-    if (tokens[tokens.length - 1] === "-") throw new MissingError(tokens);
+    if (key === undefined || tokens[tokens.length - 1] === "-") throw new MissingError(tokens);
 
-    obj![key as keyof typeof obj] = value as never;
-
+    replaceAt(parent, key, value);
     return target;
 }
 
@@ -134,32 +121,32 @@ function move(target: Json | undefined, from: string, to: string, preserveKeyOrd
         const [toParent, toKey] = evaluatePointer(toTokens, target);
 
         if (
-            fromParent &&
+            fromKey !== undefined &&
+            toKey !== undefined &&
             fromParent === toParent &&
-            typeof fromParent === "object" &&
             !Array.isArray(fromParent) &&
-            typeof fromKey === "string" &&
-            typeof toKey === "string" &&
             (fromKey === toKey || !hasOwn(fromParent, toKey))
         ) {
             if (fromKey === toKey) return target;
 
             const renamed: JsonObject = {};
-            for (const key in fromParent) setOwn(renamed, key === fromKey ? toKey : key, fromParent[key] as Json);
-
-            if (fromTokens.length === 1) return renamed;
+            for (const key in fromParent) setOwn(renamed, key === fromKey ? toKey : key, fromParent[key]);
 
             const [grandParent, grandKey] = evaluatePointer(fromTokens.slice(0, -1), target);
-            grandParent![grandKey as keyof typeof grandParent] = renamed as never;
+            if (grandKey === undefined) return renamed;
+
+            replaceAt(grandParent, grandKey, renamed);
             return target;
         }
     }
 
-    const removed = removeAt(target, fromTokens, fromParent, fromKey);
+    if (fromKey !== undefined) removeAt(fromParent, fromKey);
 
-    const [toParent, toKey] = evaluatePointer(toTokens, removed);
+    const [toParent, toKey] = evaluatePointer(toTokens, fromKey === undefined ? undefined : target);
+    if (toKey === undefined) return fromValue;
 
-    return addAt(removed, toTokens, toParent, toKey, fromValue);
+    addAt(toTokens, toParent, toKey, fromValue);
+    return target;
 }
 
 function copy(target: Json | undefined, from: string, to: string): Json | undefined {

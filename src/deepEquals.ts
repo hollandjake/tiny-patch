@@ -55,8 +55,8 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
 function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {
     const stack: [MaybeReadonly<Json>, MaybeReadonly<Json>][] = [[a, b]];
 
-    while (stack.length > 0) {
-        const [x, y] = stack.pop()!;
+    for (let pair = stack.pop(); pair !== undefined; pair = stack.pop()) {
+        const [x, y] = pair;
         if (x === y) continue;
 
         const xType = typeof x;

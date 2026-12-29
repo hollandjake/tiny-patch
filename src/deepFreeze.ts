@@ -6,8 +6,7 @@ export function deepFreeze<T>(o: T): DeepReadonly<T> {
     const stack: object[] = [o];
     const seen = new Set<object>();
 
-    while (stack.length > 0) {
-        const current = stack.pop()!;
+    for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
         if (seen.has(current)) continue;
 
         seen.add(current);

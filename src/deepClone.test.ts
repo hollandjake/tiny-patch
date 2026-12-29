@@ -6,8 +6,8 @@ import type { DeepReadonly, Json } from "./types";
 function expectSameKeyOrder(source: Json, clone: Json, path = "$"): void {
     const stack: Array<{ source: Json; clone: Json; path: string }> = [{ source, clone, path }];
 
-    while (stack.length > 0) {
-        const { source: currentSource, clone: currentClone, path: currentPath } = stack.pop()!;
+    for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+        const { source: currentSource, clone: currentClone, path: currentPath } = current;
 
         if (currentSource === null || typeof currentSource !== "object") continue;
 
