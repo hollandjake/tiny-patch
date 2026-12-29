@@ -113,6 +113,13 @@ If any of the operations fail, an error is thrown with details as to what happen
 
 To prevent prototype pollution, a pointer containing the key `__proto__` throws an error.
 
+## Untrusted input
+
+Documents and patches can be of any depth, and `diff` and `apply` do not limit their size. Two things to know when they come from someone you do not trust:
+
+- **A small patch can create a very large document.** JSON Patch allows `copy` to copy any value, so each `copy` can double the document: 20 of them, in 831 bytes, create a million objects. Limit the number of `copy` operations you accept, or run `apply` where running out of memory does no harm.
+- **`opts.hash` can be called for every level of nested arrays.** If it reads the whole value, the time grows with depth times size. Read only what identifies a value, such as its `id`. The default hash does not have this problem.
+
 ## Homepage
 
 You can find more about this on [GitHub](https://github.com/hollandjake/tiny-patch).
