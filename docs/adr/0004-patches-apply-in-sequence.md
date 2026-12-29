@@ -8,15 +8,15 @@ Each operation in a patch sees the document as the previous ones left it, so `di
 - Filling an empty array is a `replace`. An `add` would insert a new element when the parent is an array too.
 - When only one side is an array, the value is replaced as a whole.
 
-## Why the array indices are right
+## Why array patches are right and short
 
-`transformArray` plans one operation per element and applies them in order of index: for an `add` or `move` the index in the new array, for a `remove` the index in the old one. At the same index, `move` comes before `remove`, and `remove` before `add`.
+`transformArray` fills the new array from the start. Before index `i`, everything is final. The old elements that are still waiting come after it. At each index it does one of these:
 
-Every new index has exactly one `add` or `move`. So once all operations before index `i` are applied, the first `i` elements are final, and all old elements still waiting for their operation come after them, in their original order. Applying the operations at `i` keeps this true for `i + 1`. It follows that:
+- **The new element has no match:** if the first waiting element isn't needed, it is replaced or edited in place. Otherwise the new one is added, or copied from an equal element before `i`, which is final.
+- **The new element has a match:** unneeded elements in front of it are removed first. If it is then the first waiting element, it is already in place. If not, something has to move.
 
-- An insertion at `i` always shifts every waiting element by one.
-- A `move` always takes its element from after its target, or leaves it where it is. It shifts only the waiting elements before its old position.
-- A copy always comes from a final position.
-- A waiting element sits at the number of final elements, plus its old index, minus the handled old elements before it.
+Only elements outside the longest run that is already in the right order ever move, which is the smallest possible number. The others are fixed and keep their order. When a moving element is in front of the wanted one, it moves back to just after the fixed element that comes before it in the new array, so it is in place when its turn comes. When the wanted element is a moving one itself, it moves forward to `i`. Either way each element moves at most once.
 
-Two operations are merged only when they are next to each other in the patch, so nothing can have changed in between. Moving an element from `x + 1` to `x` and then removing `x + 1` is the same as removing `x`. Removing at `x` and then adding at `x` is the same as replacing `x`.
+This is where `diff` departs from the JDR algorithm. Matching is the same: the first old element with a hash goes to the first new one with it, the second to the second, and so on. JDR then applies every operation in order of index, always moving the wanted element forward. Moving one element back over `n` others takes `n` operations that way, and removing `k` scattered elements takes up to `k²/2`.
+
+A waiting element sits at `i` plus the number of waiting elements before it. A Fenwick tree counts those, but only when something moves. Without moves, the wanted element is always the first one waiting.

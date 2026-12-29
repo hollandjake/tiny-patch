@@ -65,6 +65,8 @@ const rows = Array.from({ length: 1000 }, (_, id) => ({ id, name: `user ${id}` }
 const withOneEdit = rows.map((row) => (row.id === 500 ? { ...row, name: "edited" } : row));
 
 const largeArrayScenarios = {
+    "large array, first moved to last": { oldVal: rows, newVal: [...rows.slice(1), rows[0]] },
+    "large array, 30 removed": { oldVal: rows, newVal: rows.filter(({ id }) => id % 33 !== 1) },
     "large array, reversed": { oldVal: rows, newVal: [...rows].reverse() },
     "large array, one edit (shared)": { oldVal: rows, newVal: withOneEdit },
     "large array, one edit (parsed)": { oldVal: rows, newVal: structuredClone(withOneEdit) },
