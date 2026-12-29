@@ -72,8 +72,7 @@ export function evaluatePointer(
         if (typeof value !== "object") throw new PointerError(`Invalid key '${key}' for ${value}`);
 
         parent = value;
-        if (key === "-") {
-            if (!Array.isArray(parent)) throw new PointerError(`Invalid key '-' for ${parent}`);
+        if (key === "-" && Array.isArray(parent)) {
             const arrayKey = existCheck ? parent.length - 1 : parent.length;
             value = parent[arrayKey];
             key = String(arrayKey);

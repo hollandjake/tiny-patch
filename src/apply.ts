@@ -105,7 +105,8 @@ function replace(target: Json | undefined, path: string, value: Json): Json | un
 
     const [parent, key] = evaluatePointer(tokens, target, true);
 
-    if (key === undefined || tokens[tokens.length - 1] === "-") throw new MissingError(tokens);
+    if (key === undefined || (Array.isArray(parent) && tokens[tokens.length - 1] === "-"))
+        throw new MissingError(tokens);
 
     replaceAt(parent, key, value);
     return target;
