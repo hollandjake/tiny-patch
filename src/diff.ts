@@ -636,6 +636,8 @@ function mayMoveOrCopy(
     const created = changes.filter(({ op }) => op !== "remove");
     if (created.length > MAX_PAIRWISE_CHANGES) {
         if (created.some(({ op }) => op === "add")) return true;
+        const repeats = findRepeatByKey(oldJson, newJson, changes);
+        if (repeats !== undefined) return repeats;
         const seen = new Set<unknown>();
         const isRepeated = (value: MaybeReadonly<Json>): boolean =>
             seen.size === seen.add(typeof value === "object" ? cachedHash(value, hashCtx) | 0 : value).size;
@@ -652,6 +654,46 @@ function mayMoveOrCopy(
             if (i !== change.index && isSameElement(value, newJson[i])) return true;
     }
     return false;
+}
+
+const MAX_KEY_READS = 4;
+const MAX_KEY_LENGTH = 64;
+
+function findRepeatByKey(
+    oldJson: MaybeReadonly<JsonArray>,
+    newJson: MaybeReadonly<JsonArray>,
+    changes: Change[],
+): boolean | undefined {
+    const first = oldJson[changes[0].source];
+    if (typeof first !== "object" || first === null || Array.isArray(first)) return undefined;
+
+    let reads = changes.length * MAX_KEY_READS;
+    for (const key in first) {
+        const owners = new Map<unknown, number>();
+        let i = 0;
+        for (; i < changes.length * 2 && reads > 0; i++) {
+            const { op, source, index } = changes[i >> 1];
+            if (i % 2 === 1 && op === "remove") continue;
+            reads--;
+            const element = i % 2 === 0 ? oldJson[source] : newJson[index];
+            if (typeof element !== "object" || element === null) return undefined;
+            const value: unknown = element[key as never];
+            if (value === undefined || typeof value === "object") break;
+            if (typeof value === "string" && value.length > MAX_KEY_LENGTH) break;
+            const owner = owners.get(value);
+            if (owner === undefined) {
+                owners.set(value, i);
+            } else if (owner >> 1 !== i >> 1) {
+                const other = changes[owner >> 1];
+                const isLate = i > changes.length / 4;
+                if (isLate && isSameElement(owner % 2 === 0 ? oldJson[other.source] : newJson[other.index], element))
+                    return true;
+                break;
+            }
+        }
+        if (i === changes.length * 2) return false;
+    }
+    return undefined;
 }
 
 function isSameElement(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {
