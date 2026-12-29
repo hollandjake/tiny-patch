@@ -166,3 +166,21 @@ describe("evaluatePointer", () => {
         expect(() => evaluatePointer(["a", "inherited"], root, true)).toThrow(MissingError);
     });
 });
+
+describe("runtimes without String.prototype.replaceAll", () => {
+    const { replaceAll } = String.prototype;
+
+    test("escape and unescape keys", () => {
+        try {
+            Reflect.deleteProperty(String.prototype, "replaceAll");
+            expect(encodeSegment("a/b~c/d~")).toBe("a~1b~0c~1d~0");
+            expect(decodeSegment("a~1b~0c~1d~0~01")).toBe("a/b~c/d~~1");
+        } finally {
+            Object.defineProperty(String.prototype, "replaceAll", {
+                value: replaceAll,
+                writable: true,
+                configurable: true,
+            });
+        }
+    });
+});
