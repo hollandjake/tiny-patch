@@ -102,6 +102,14 @@ bench.add("rename 50 of 1000 keys and add 50, preserving order", () => {
     apply(manyKeys, mixedPatch, { preserveKeyOrder: true });
 });
 
+const testedRenames = manyRenames.flatMap((rename, i): Maxi.Op[] => [
+    rename,
+    { op: "test", path: rename.path, value: i },
+]);
+bench.add("rename 1000 keys and test each, preserving order", () => {
+    apply(manyKeys, testedRenames, { preserveKeyOrder: true });
+});
+
 const longList = Array.from({ length: 5000 }, (_, i) => i);
 const manyRemovals = Array.from({ length: 500 }, (_, i): Maxi.Op => ({ op: "remove", path: `/${i * 9}` }));
 bench.add("remove 500 of 5000 elements", () => {
