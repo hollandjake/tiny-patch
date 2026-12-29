@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { deepEquals } from "./deepEquals";
 import { deepFreeze } from "./deepFreeze";
@@ -70,18 +70,13 @@ describe("diff", () => {
         ],
         [[objA], [objA, objA]],
         [metaA, metaB],
-    ] as [Json, Json][])("(%s, %s)", ([a, b], { expect }) => {
+    ] as [Json, Json][])("(%s, %s)", ([a, b]) => {
         const patch = diff(a, b);
         expect(apply(a, patch)).toEqual(b);
     });
 });
 
 describe("diff - array sorting scale", () => {
-    // transformArray sorts array elements by hash to detect moves/copies - below a 128-element
-    // threshold via a hand-rolled insertion sort, above it via native Array.prototype.sort (see
-    // hash.ts's sortedHashArray and diff.ts's arrPatch.sort). These cases exercise both paths
-    // through the full diff()/apply() pipeline, not just the sort function in isolation.
-
     test("round-trips a large (native-sort path) array with no changes", () => {
         const a: JsonArray = Array.from({ length: 300 }, (_, i) => i);
         const b: JsonArray = [...a];
@@ -99,9 +94,9 @@ describe("diff - array sorting scale", () => {
     test("round-trips a large array with scattered adds/removes/replaces", () => {
         const a: JsonArray = Array.from({ length: 200 }, (_, i) => ({ id: i, val: `v${i}` }));
         const b: JsonArray = a
-            .filter((_, i) => i % 3 !== 0) // remove every third element
-            .map((v, i) => (i % 5 === 0 ? { ...(v as JsonObject), val: "changed" } : v)) // replace some
-            .concat([{ id: 999, val: "new" }]); // add one
+            .filter((_, i) => i % 3 !== 0)
+            .map((v, i) => (i % 5 === 0 ? { ...(v as JsonObject), val: "changed" } : v))
+            .concat([{ id: 999, val: "new" }]);
         const patch = diff(a, b);
         expect(apply(a, patch)).toEqual(b);
     });
@@ -131,13 +126,6 @@ describe("diff - array sorting scale", () => {
 });
 
 describe("diff - deep recursion safety", () => {
-    // The exact depth at which the recursive-to-iterative fallback engages depends on how much
-    // call stack is already in use by the surrounding runtime (varies noticeably between running
-    // this directly and running under vitest's own wrapper/transform layers, and even between
-    // separate test runs in the same process) - so these assertions deliberately avoid depending
-    // on *where* the fallback kicks in, and only check the guarantees that must hold regardless:
-    // no crash, a correct round-trip, a bounded (not one-op-per-level) patch, and an unaffected
-    // sibling.
     const depth = 2000;
 
     function makeDeep(leaf: Json): Json {
@@ -183,15 +171,7 @@ describe("diff - deep recursion safety", () => {
         expect(apply(a, patch)).toEqual(b);
     });
 
-    // Real stack-overflow depth reliably reaches the array-branch's RangeError catch (verified via
-    // coverage), but not always the "rethrow a non-RangeError" line specifically, since real
-    // recursion only ever produces RangeErrors - so that specific line needs fault injection, same
-    // technique as deepClone.test.ts/deepEquals.test.ts/hash.test.ts's identical tests.
     test("does not swallow a non-RangeError exception (object branch)", () => {
-        // "poison" must be absent from `b` (a removed key) so the unchanged pre-pass's own
-        // deepEqual bails out on the key-count mismatch without ever reading `a.poison` itself -
-        // otherwise the exception is thrown (and correctly rethrown) from deepEqual's own
-        // already-tested passthrough instead of generateDiff's object-branch one.
         const a = {
             get poison(): never {
                 throw new TypeError("not a stack overflow");
@@ -202,11 +182,6 @@ describe("diff - deep recursion safety", () => {
     });
 
     test("does not swallow a non-RangeError exception (array branch)", () => {
-        // Differing lengths let deepEqual's array comparison (called both by the unchanged
-        // pre-pass and by generateArrayDiff's own short-circuit) bail out on the length check
-        // without reading index 0 - the poisoned getter is only reached once transformArray's
-        // sortedHashArray call hashes every element, which is inside generateDiff's array-branch
-        // try block.
         const a: unknown[] = [1, 2];
         Object.defineProperty(a, 0, {
             enumerable: true,
@@ -219,10 +194,6 @@ describe("diff - deep recursion safety", () => {
     });
 
     test("does not swallow a non-RangeError exception (unchanged pre-pass)", () => {
-        // "aKey" must differ (and be ordered before "poison") so the pre-pass's own top-level
-        // deepEqual bails out on that earlier key without ever reading "poison" - only then does
-        // generateUnchangedObject's own key-by-key recursion reach "poison" from inside the
-        // try/catch this test targets (diff.ts's generateUnchanged, not deepEqual's own).
         const a = {
             aKey: 1,
             get poison(): never {
@@ -233,12 +204,6 @@ describe("diff - deep recursion safety", () => {
     });
 
     test("silently gives up copy-detection tracking for a subtree that overflows during the unchanged pre-pass, without crashing", () => {
-        // generateUnchanged's own recursion is lighter per frame than generateDiff's main pass
-        // (see the "deep recursion safety" describe block above, which reliably overflows the
-        // main pass at this depth but not this pre-pass) - so genuine depth alone doesn't reach
-        // this catch's RangeError branch. Same fault-injection construction as the TypeError test
-        // above, but throwing RangeError instead to hit the "give up silently" branch rather than
-        // the "rethrow" one.
         const a = {
             aKey: 1,
             get poison(): never {
@@ -249,24 +214,6 @@ describe("diff - deep recursion safety", () => {
     });
 
     test("emits no patch for a pathologically deep subtree that is actually unchanged (generateDeepFallback's equal-subtree branch)", () => {
-        // Same leaf on both sides - if the fallback engages, generateDeepFallback's own deepEqual
-        // check must find them equal and emit nothing, not a spurious replace.
-        //
-        // Comparing two *equal* deep structures tolerates more recursion before overflowing than
-        // comparing two *differing* ones (generateObjectDiff has a cheaper early-return path when
-        // both sides have identical key sets and nothing was removed), so this needs a much
-        // deeper chain than `depth` above to reach the fallback at all. The exact depth where it
-        // engages shifts with ambient call-stack usage already in use by the surrounding test
-        // runner - including whatever the *other* tests in this file used before this one runs -
-        // so this tries a descending list of candidates and uses the first `diff()` call that
-        // completes without crashing, rather than depending on one fixed number.
-        //
-        // Verifying the round-trip with vitest's own `expect(...).toEqual(...)` is NOT safe here:
-        // its deep-comparison logic isn't stack-safe the way this library's own deepEqual is, and
-        // will itself throw "Maximum call stack size exceeded" trying to compare two structures
-        // this deep - a real, confirmed failure mode of the assertion library, not of apply().
-        // Using deepEqual() (recursive + iterative-fallback, like the rest of this library) and
-        // asserting on its boolean result avoids that entirely.
         function makeEqualDeep(equalDepth: number, leaf: Json): Json {
             let obj: Json = leaf;
             for (let i = equalDepth; i >= 0; i--) obj = { [`key_${i}`]: obj };
@@ -290,8 +237,7 @@ describe("diff - deep recursion safety", () => {
         }
 
         expect(patch).toBeDefined();
-        // biome-ignore lint/style/noNonNullAssertion: guaranteed set alongside patch above
-        const result = apply(a!, patch as never);
+        const result = apply(a, patch as never);
         expect(deepEquals(result, b)).toBe(true);
     });
 });
@@ -345,8 +291,6 @@ describe("diff - array copy detection", () => {
 
 describe("diff - array index bookkeeping (transformIndex)", () => {
     test("does not shift an element's index for an earlier remove that's at or after it (no shift needed)", () => {
-        // Found via targeted search for a case where transformIndex's remove-adjustment branch
-        // takes its "no shift needed" path, not just the common "shift back by one" path.
         const a = [1, 0];
         const b = [3, 2, 1];
         const patch = diff(a, b);
@@ -355,18 +299,6 @@ describe("diff - array index bookkeeping (transformIndex)", () => {
 });
 
 describe("diff - array move with a real hash collision", () => {
-    // hash.ts's own doc comment accepts hash collisions as a real (if rare) possibility - two
-    // different values coincidentally sharing a hash. transformArray's "move" handling has a
-    // dedicated recovery path for exactly this case (see diff.ts's "move" branch: when a
-    // hash-matched pair lands at the same index but isn't actually deepEqual, it diffs the two
-    // values in place instead of blindly trusting the match).
-    //
-    // These two objects are a genuine collision under the real hash() function - not mocked or
-    // forced - found by hashing ~1200 random { a, b } shaped objects and looking for a repeat.
-    // Collisions for small structured objects like this turned out to be far easier to find than
-    // the full 32-bit space would suggest (found within the first couple thousand samples, well
-    // under the ~65k the birthday bound alone would predict), so a real one was practical to use
-    // directly instead of needing to mock hash.ts to force one.
     const collisionA = { a: 800, b: 569 };
     const collisionB = { a: 924, b: 645 };
 
@@ -376,17 +308,73 @@ describe("diff - array move with a real hash collision", () => {
 
         const patch = diff(a, b);
         expect(apply(a, patch)).toEqual(b);
-        // Should not have blindly emitted a no-op "move" (same index) - the values actually
-        // differ, so some real patch content must exist.
         expect(patch.length).toBeGreaterThan(0);
     });
 });
 
+describe("diff - corrections next to merged operations", () => {
+    const byId = (val: Json) =>
+        val !== null && typeof val === "object" && !Array.isArray(val) && "id" in val ? hash(val.id) : hash(val);
+
+    test("different small objects can share a hash", () => {
+        expect(hash({ x: 1, y: 1 })).toBe(hash({ x: 2, y: 2 }));
+    });
+
+    test.for([
+        [
+            [
+                { w: 768, h: 1024 },
+                { w: 768, h: 1024 },
+                { w: 800, h: 600 },
+                { w: 800, h: 600 },
+            ],
+            [
+                { w: 800, h: 600 },
+                { w: 800, h: 600 },
+                { w: 1024, h: 768 },
+                { w: 800, h: 600 },
+            ],
+        ],
+        [
+            [
+                { x: 1, y: 0 },
+                { x: 1, y: 3 },
+                { x: 3, y: 2 },
+            ],
+            [
+                { x: 2, y: 0 },
+                { x: 3, y: 2 },
+                { x: 0, y: 1 },
+                { x: 0, y: 0 },
+            ],
+        ],
+    ] as [Json, Json][])("round-trips objects that share a hash: %j -> %j", ([a, b]) => {
+        expect(apply(a, diff(a, b))).toEqual(b);
+    });
+
+    test("round-trips elements matched by id when their content changed", () => {
+        const a = {
+            a: [
+                { id: 2, n: 0 },
+                { id: 0, n: 2 },
+                { id: 3, n: 0 },
+            ],
+            b: { id: 2, n: 1 },
+        };
+        const b = {
+            a: [
+                { id: 1, n: 0 },
+                { id: 3, n: 0 },
+                { id: 2, n: 1 },
+                { id: 3, n: 1 },
+            ],
+            b: { id: 2, n: 1 },
+        };
+        expect(apply(a, diff(a, b, { hash: byId }))).toEqual(b);
+    });
+});
+
 describe("diff - custom hash option", () => {
-    // Matches array elements by their `id` field instead of full content - falls back to the
-    // default structural hash for anything without an `id` (or that isn't an object at all),
-    // matching the requirement documented on DiffOptions.hash that a custom function must handle
-    // every value shape it could receive.
     function byId(val: Json): number {
         if (val !== null && typeof val === "object" && !Array.isArray(val) && "id" in val) {
             return hash(val.id);
@@ -394,10 +382,6 @@ describe("diff - custom hash option", () => {
         return hash(val);
     }
 
-    // Chosen so the existing "remove immediately followed by add at the same index is a replace"
-    // optimization (unrelated to hashing) can't coincidentally produce the same result without
-    // id-matching - removing id 2 and inserting a changed id 1 land at different final positions
-    // under the default hash, so this genuinely differentiates the two.
     const customHashA = [
         { id: 1, name: "a" },
         { id: 2, name: "b" },
@@ -414,8 +398,6 @@ describe("diff - custom hash option", () => {
         const patch = diff(customHashA, customHashB, { hash: byId });
         expect(apply(customHashA, patch)).toEqual(customHashB);
 
-        // With id-based matching, element 1's rename surfaces as a move to its new position plus
-        // a replace of just "name" - not a whole-value remove + add.
         expect(patch.some((op) => op.op === "remove" && "value" in op && (op.value as { id: number }).id === 1)).toBe(
             false,
         );
@@ -425,8 +407,6 @@ describe("diff - custom hash option", () => {
     test("falls back to remove+add for the default structural hash on the same input (control case)", () => {
         const patch = diff(customHashA, customHashB);
         expect(apply(customHashA, patch)).toEqual(customHashB);
-        // Without the custom hash, element 1's changed content means its default hash no longer
-        // matches anything in the new array - it's a genuine remove+add, not a move.
         expect(patch.some((op) => op.op === "add")).toBe(true);
         expect(patch.some((op) => op.op === "replace" && op.path.endsWith("/name"))).toBe(false);
     });
@@ -437,9 +417,6 @@ describe("diff - custom hash option", () => {
 
         const patch = diff(a, b, { hash: byId });
         expect(apply(a, patch)).toEqual(b);
-        // "secondary" shares "primary"'s id under the custom hash, so it should be detected as a
-        // copy from "primary" (even though the two values aren't deepEqual - "name" differs) -
-        // this is the documented, accepted tradeoff of identity-based matching.
         const copyOp = patch.find((op) => op.op === "copy");
         expect(copyOp).toBeDefined();
     });
@@ -453,18 +430,11 @@ describe("diff - custom hash option", () => {
 
         const patch = diff(arrA, arrB, { hash: byId });
         expect(apply(arrA, patch)).toEqual(arrB);
-        // The second element shares the first's id under the custom hash, so it's detected as a
-        // "copy" - but its content differs ("name"), which must be corrected via a follow-up
-        // replace rather than silently left as a duplicate of the source.
         expect(patch.some((op) => op.op === "copy")).toBe(true);
         expect(patch.some((op) => op.op === "replace" && op.path.endsWith("/name"))).toBe(true);
     });
 
     test("corrects a differing array-element move to a genuinely different index (not just the same-index case)", () => {
-        // Chosen so the changed element's own adjusted position ends up different from where it
-        // started even after accounting for the other moves/removes around it - distinct from the
-        // "matches a reordered+modified array element by id" test above, where the change happens
-        // to land back at the same adjusted index as a side effect of the other shifts.
         const idArrA = [
             { id: 2, v: 0 },
             { id: 3, v: 1 },
@@ -492,8 +462,6 @@ describe("diff - custom hash option", () => {
     });
 
     test("handles duplicate ids gracefully (diffs them against each other rather than crashing)", () => {
-        // Two elements sharing an id is the documented, accepted tradeoff - not a crash, and the
-        // round trip must still be correct even if the resulting patch treats them as related.
         const a = [
             { id: 1, name: "a" },
             { id: 1, name: "b" },
@@ -545,9 +513,6 @@ describe("readonly support", () => {
     });
 
     test("an add/replace op's value is always a fresh mutable copy, even from a frozen input", () => {
-        // Patch is typed as plain (mutable) Json, so diff() must never hand back a value that's
-        // still a reference into a frozen input document - it deepClone()s any value it lifts
-        // from oldJson/newJson before embedding it in an emitted op.
         const a = {};
         const b = deepFreeze<Json>({ child: { x: 1 } });
 
@@ -557,13 +522,11 @@ describe("readonly support", () => {
         const addOp = patch[0];
         if (addOp.op !== "add") throw new Error("expected an add op");
         expect(addOp.value).not.toBe((b as { child: { x: number } }).child);
-        // the patch's own value is a fresh, genuinely mutable copy
         expect(() => {
             (addOp.value as { x: number }).x = 2;
         }).not.toThrow();
         expect(addOp.value).toEqual({ x: 2 });
 
-        // the frozen source document is untouched
         expect(b).toEqual({ child: { x: 1 } });
     });
 });

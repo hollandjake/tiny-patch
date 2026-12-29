@@ -167,7 +167,6 @@ async function generateChart(
                     color: "#000",
                     font: { weight: "normal" },
                 },
-                // Single series - the title already names it, so no legend box is needed.
                 legend: { display: false },
             },
             scales: {

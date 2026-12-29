@@ -5,7 +5,7 @@
         "module": "ESNext",
         "target": "ESNext",
         "skipLibCheck": true,
-        "types": ["node"],
+        "types": ["bun", "node"],
 
         "moduleResolution": "bundler",
         "resolveJsonModule": true,

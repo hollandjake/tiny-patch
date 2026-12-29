@@ -1,4 +1,4 @@
-import { afterEach, describe, test } from "vitest";
+import { afterEach, describe, expect, test } from "bun:test";
 import { apply } from "./apply";
 import { deepClone } from "./deepClone";
 import { PointerError } from "./error";
@@ -9,7 +9,6 @@ const EVIL = '{"__proto__":{"polluted":1}}';
 const isPolluted = () => Object.hasOwn(Object.prototype, "polluted");
 
 afterEach(() => {
-    // Keep a regression in one test from leaking into the others
     delete (Object.prototype as unknown as Record<string, unknown>).polluted;
 });
 
@@ -28,7 +27,7 @@ describe("Prototype pollution", () => {
         ["add as the final key", [{ op: "add", path: "/__proto__", value: { polluted: 1 } }]],
         ["replace as the final key", [{ op: "replace", path: "/__proto__", value: { polluted: 1 } }]],
         ["move as the final key", [{ op: "move", from: "/nested", path: "/__proto__" }]],
-    ] as [string, Patch][])("%s through __proto__ is rejected", ([, patch], { expect }) => {
+    ] as [string, Patch][])("%s through __proto__ is rejected", ([, patch]) => {
         for (const preserveKeyOrder of [false, true]) {
             expect(() => apply({ x: 1, nested: {} }, patch, { preserveKeyOrder })).toThrow(PointerError);
             expect(isPolluted()).toBe(false);
@@ -36,29 +35,29 @@ describe("Prototype pollution", () => {
         }
     });
 
-    test("constructor.prototype is not reachable", ({ expect }) => {
+    test("constructor.prototype is not reachable", () => {
         expect(() => apply({}, [["+", "/constructor/prototype/polluted", 1]])).toThrow(PointerError);
         expect(isPolluted()).toBe(false);
     });
 
-    test("constructor and prototype remain usable as ordinary keys", ({ expect }) => {
+    test("constructor and prototype remain usable as ordinary keys", () => {
         const a = { constructor: { prototype: {} } } as unknown as Json;
         expect(apply(a, [["+", "/constructor/prototype/ok", 1]])).toEqual({ constructor: { prototype: { ok: 1 } } });
     });
 
     describe("an own __proto__ key in a value stays plain data", () => {
-        const expectPlainData = (expect: typeof import("vitest")["expect"], value: unknown) => {
+        const expectPlainData = (expect: typeof import("bun:test").expect, value: unknown) => {
             expect(Object.getPrototypeOf(value)).toBe(Object.prototype);
             expect((value as { polluted?: unknown }).polluted).toBeUndefined();
             expect(JSON.stringify(value)).toBe(EVIL);
         };
 
-        test("deepClone", ({ expect }) => {
+        test("deepClone", () => {
             expectPlainData(expect, deepClone(JSON.parse(EVIL)));
             expect(JSON.stringify(deepClone(JSON.parse('{"__proto__":1}')))).toBe('{"__proto__":1}');
         });
 
-        test("deepClone past the recursion limit", ({ expect }) => {
+        test("deepClone past the recursion limit", () => {
             let deep = JSON.parse(EVIL);
             for (let i = 0; i < 100_000; i++) deep = [deep];
 
@@ -67,16 +66,16 @@ describe("Prototype pollution", () => {
             expectPlainData(expect, cloned);
         });
 
-        test("apply target", ({ expect }) => {
+        test("apply target", () => {
             expectPlainData(expect, apply(JSON.parse(EVIL), []));
         });
 
-        test.for(["add", "replace"] as const)("%s value", (op, { expect }) => {
+        test.for(["add", "replace"] as const)("%s value", (op) => {
             const result = apply({ x: 1 }, [{ op, path: "/x", value: JSON.parse(EVIL) }]) as { x: Json };
             expectPlainData(expect, result.x);
         });
 
-        test("sibling of a key renamed with preserveKeyOrder", ({ expect }) => {
+        test("sibling of a key renamed with preserveKeyOrder", () => {
             const a = JSON.parse('{"a":1,"__proto__":{"polluted":1}}');
             const result = apply(a, [{ op: "move", from: "/a", path: "/b" }], { preserveKeyOrder: true });
             expect(Object.getPrototypeOf(result)).toBe(Object.prototype);

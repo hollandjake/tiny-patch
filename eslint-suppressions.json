@@ -1,0 +1,35 @@
+{
+  "src/apply.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    },
+    "local/no-comments": {
+      "count": 1
+    }
+  },
+  "src/deepClone.test.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "src/deepEquals.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "src/deepFreeze.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "src/diff.ts": {
+    "local/no-comments": {
+      "count": 1
+    }
+  },
+  "src/hash.ts": {
+    "local/no-comments": {
+      "count": 1
+    }
+  }
+}

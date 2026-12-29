@@ -20,6 +20,7 @@
     },
     "license": "MIT",
     "author": "Jake Holland",
+    "packageManager": "bun@1.5.0",
     "type": "module",
     "exports": {
         "import": {
@@ -39,23 +40,23 @@
         "dist"
     ],
     "scripts": {
-        "bench": "vitest bench --run",
+        "bench": "for f in src/*.bench.ts; do node --experimental-strip-types --import ./bench.hooks.mjs $f || exit 1; done",
         "build": "bun build.js",
-        "check": "biome check",
-        "check:fix": "biome check --fix",
-        "test": "vitest run",
-        "test:coverage": "vitest run --coverage",
-        "test:watch": "vitest",
+        "check": "bun lint --no-inline-config --max-warnings=0 && bun fmt --check",
+        "check:fix": "bun lint --no-inline-config --fix --max-warnings=0; bun fmt",
+        "test": "bun test",
+        "test:coverage": "bun test --coverage",
+        "test:watch": "bun test --watch",
         "type:check": "tsc --noEmit"
     },
     "devDependencies": {
-        "@biomejs/biome": "^2.5.5",
-        "@codspeed/vitest-plugin": "^6.1.1",
+        "@codspeed/core": "^6.1.1",
+        "@codspeed/tinybench-plugin": "^6.1.1",
+        "@types/bun": "^1.5.0",
         "@types/node": "^26.1.1",
-        "@vitest/coverage-istanbul": "^4.1.10",
+        "tinybench": "^6.2.6",
         "tsdown": "^0.22.14",
-        "typescript": "^7.0.2",
-        "vitest": "^4.1.10"
+        "typescript": "^7.0.2"
     },
     "engines": {
         "bun": ">=1.0.0",

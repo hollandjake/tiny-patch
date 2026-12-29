@@ -6,20 +6,7 @@ export function deepEquals(a: MaybeReadonly<Json | undefined>, b: MaybeReadonly<
     return equalRecursive(a, b);
 }
 
-/**
- * Fast path: plain recursion lets the JIT inline and monomorphize the call, which beats
- * allocating a `[a, b]` tuple per comparison for every realistic (non-pathological) input.
- * Each recursive call wraps its own descent in a try/catch, so if a pathologically deep
- * structure overflows the call stack, only the failing subtree falls back to the iterative
- * version - not the whole comparison - see the stack-overflow test in deepEquals.test.ts.
- */
 function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {
-    // Reference equality trivially implies deep equality - and lets a shared subtree (the very
-    // common Redux/Immer-style "shallow copy, change a few things" update pattern: unchanged
-    // parts of the new document are literally the same object as in the old one) skip walking
-    // its entire contents to "prove" what reference identity already guarantees. Measured going
-    // from ~66us to ~0.01us for a same-reference comparison on a real ~4KB nested object, with
-    // negligible (~1%) cost added for the case where it doesn't hit (genuinely different objects).
     if (a === b) return true;
 
     const aType = typeof a;
@@ -27,7 +14,7 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
 
     switch (aType) {
         case "object": {
-            if (a === null || b === null) return false; // a === b already handled above
+            if (a === null || b === null) return false;
 
             try {
                 if (Array.isArray(a)) {
@@ -40,7 +27,6 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
                     return true;
                 }
 
-                // Without this, an object equals an array that has the same keys, e.g. {} and []
                 if (Array.isArray(b)) return false;
 
                 const bKeys = Object.keys(b as object);
@@ -62,7 +48,7 @@ function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
             }
         }
         default:
-            return false; // a === b already handled above
+            return false;
     }
 }
 
@@ -70,7 +56,6 @@ function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
     const stack: [MaybeReadonly<Json>, MaybeReadonly<Json>][] = [[a, b]];
 
     while (stack.length > 0) {
-        // biome-ignore lint/style/noNonNullAssertion: ignore
         const [x, y] = stack.pop()!;
         if (x === y) continue;
 
@@ -79,8 +64,6 @@ function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
 
         switch (xType) {
             case "object": {
-                // x === y already handled above (continue) - reaching here with either null
-                // means exactly one of them is null, so they can't be equal.
                 if (x === null || y === null) return false;
 
                 if (Array.isArray(x)) {
@@ -93,7 +76,7 @@ function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
                     break;
                 }
 
-                if (Array.isArray(y)) return false; // same reasoning as equalRecursive
+                if (Array.isArray(y)) return false;
 
                 const yKeys = Object.keys(y as object);
                 const yLength = yKeys.length;
@@ -109,7 +92,7 @@ function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean
                 break;
             }
             default:
-                return false; // x === y already handled above
+                return false;
         }
     }
 

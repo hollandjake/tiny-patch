@@ -1,4 +1,5 @@
-import { bench, describe } from "vitest";
+import { withCodSpeed } from "@codspeed/tinybench-plugin";
+import { Bench } from "tinybench";
 import { diff } from "./diff";
 import type { Json } from "./types";
 
@@ -39,10 +40,13 @@ const scenarios = {
     },
 } satisfies Record<string, { oldVal: Json; newVal: Json }>;
 
-describe("diff", () => {
-    Object.entries(scenarios).forEach(([action, { oldVal, newVal }]) => {
-        bench(action, () => {
-            diff(oldVal, newVal);
-        });
+const bench = withCodSpeed(new Bench({ name: "diff" }));
+
+Object.entries(scenarios).forEach(([action, { oldVal, newVal }]) => {
+    bench.add(action, () => {
+        diff(oldVal, newVal);
     });
 });
+
+await bench.run();
+console.table(bench.table());

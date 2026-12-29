@@ -1,0 +1,41 @@
+[fmt]
+tabWidth = 4
+printWidth = 120
+ignorePatterns = ["eslint-suppressions.json", "**/*.md", "**/*.yml", "dataset/**/*.json", "dataset/**/*.svg"]
+
+[fmt.sortImports]
+newlinesBetween = false
+
+[lint]
+plugins = ["./lint/plugin.js"]
+
+[lint.rules]
+"local/no-comments" = "error"
+"array-callback-return" = "error"
+"default-case-last" = "error"
+"eqeqeq" = ["error", "always", { null = "ignore" }]
+"no-constructor-return" = "error"
+"no-eval" = "error"
+"no-label-var" = "error"
+"no-script-url" = "error"
+"no-self-compare" = "error"
+"no-template-curly-in-string" = "error"
+"prefer-exponentiation-operator" = "error"
+"prefer-template" = "error"
+"radix" = "error"
+"@typescript-eslint/ban-ts-comment" = ["error", { ts-expect-error = false }]
+"@typescript-eslint/consistent-type-imports" = ["error", { disallowTypeAnnotations = false }]
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-namespace" = "off"
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/no-unused-vars" = "error"
+"@typescript-eslint/prefer-function-type" = "error"
+"oxc/approx-constant" = "error"
+"oxc/no-accumulating-spread" = "error"
+"unicorn/no-thenable" = "error"
+"unicorn/prefer-node-protocol" = "error"
+"unicorn/prefer-number-properties" = ["error", { checkInfinity = false, checkNaN = false }]
+
+[[lint.overrides]]
+files = ["dataset/*", "src/*.test.ts", "src/*.bench.ts"]
+rules = { "@typescript-eslint/no-explicit-any" = "off" }

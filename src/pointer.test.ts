@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { MissingError, PointerError } from "./error";
 import { decodePointer, decodeSegment, encodePointer, encodeSegment, evaluatePointer } from "./pointer";
 import type { Json } from "./types";
@@ -6,9 +6,6 @@ import type { Json } from "./types";
 describe("decodePointer", () => {
     test.each([
         ["", []],
-        // Note: "/" decodes to [] (same as ""), not [""] - an empty path segment is treated as
-        // "no token" (matching the naive split().filter(Boolean) approach this loop optimizes),
-        // so a pointer to a member literally named "" is indistinguishable from the root pointer.
         ["/", []],
         ["/a", ["a"]],
         ["/a/b", ["a", "b"]],
@@ -97,7 +94,7 @@ describe("evaluatePointer", () => {
     describe("'-' array member", () => {
         test("resolves to the length (one past the last element) when existCheck is not set", () => {
             const root = { a: [10, 20, 30] };
-            expect(evaluatePointer(["a", "-"], root)).toEqual([root.a, "3", undefined]);
+            expect(evaluatePointer(["a", "-"], root)).toEqual<unknown>([root.a, "3", undefined]);
         });
 
         test("resolves to the last element when existCheck is set", () => {
@@ -114,7 +111,7 @@ describe("evaluatePointer", () => {
     describe("missing paths", () => {
         test("returns undefined for a missing object key when existCheck is not set", () => {
             const root = { a: 1 };
-            expect(evaluatePointer(["missing"], root)).toEqual([root, "missing", undefined]);
+            expect(evaluatePointer(["missing"], root)).toEqual<unknown>([root, "missing", undefined]);
         });
 
         test("throws MissingError for a missing object key when existCheck is set", () => {
@@ -135,7 +132,7 @@ describe("evaluatePointer", () => {
 
         test("does not throw for an out-of-bounds array index when existCheck is not set", () => {
             const root = { a: [1, 2] };
-            expect(evaluatePointer(["a", "5"], root)).toEqual([root.a, "5", undefined]);
+            expect(evaluatePointer(["a", "5"], root)).toEqual<unknown>([root.a, "5", undefined]);
         });
 
         test("throws MissingError when existCheck is set and the resolved value is undefined", () => {

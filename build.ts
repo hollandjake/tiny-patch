@@ -16,7 +16,6 @@ await build({
                 {
                     name: "cjs-interop",
                     renderChunk(code) {
-                        // Only target the CommonJS output bundle
                         const fallback = `
 // Compatibility fallback for direct CJS require()
 if (module.exports && module.exports.default) {

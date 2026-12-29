@@ -15,16 +15,10 @@ export interface ApplyOptions {
     preserveKeyOrder?: boolean;
 }
 
-/**
- * @param target - The object to apply a patch to
- * @param patch - The patch to apply
- * @param options - Options controlling how the patch is applied
- */
 export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, options?: ApplyOptions): Json | undefined {
     const maxiPatch = maximize(patch);
     const numPatches = maxiPatch.length;
 
-    // Create a deep copy of the object
     let result = deepClone(target);
 
     if (numPatches === 0) return result;
@@ -69,9 +63,6 @@ function add(target: Json | undefined, path: string, value: Json): Json | undefi
     return addAt(target, tokens, obj, key, value);
 }
 
-// Inserts an already-resolved [obj, key] pair without re-decoding/re-walking the pointer. Shared by
-// add() and move(), the latter of which already owns a uniquely-referenced value and so skips the
-// deepClone that add() applies before calling this.
 function addAt(
     target: Json | undefined,
     tokens: string[],
@@ -82,16 +73,9 @@ function addAt(
     if (tokens.length === 0 && key === undefined) return value;
 
     if (Array.isArray(obj)) {
-        // evaluatePointer() always resolves "-" to an explicit numeric index before returning
-        // (this is the only way addAt() is ever called), so key is never the literal "-" here.
-        // Adding at the end is allowed, but not past it.
         if (Number(key) > obj.length) throw new MissingError(tokens);
         obj.splice(key as number, 0, value);
     } else {
-        // The tokens.length === 0 check above is the only way key could be undefined here (every
-        // caller passes evaluatePointer()'s own output, which only ever leaves key undefined when
-        // tokens.length is 0 too) - so key is always defined at this point.
-        // biome-ignore lint/style/noNonNullAssertion: We expect it to error here
         obj![key as keyof typeof obj] = value as never;
     }
 
@@ -101,7 +85,6 @@ function addAt(
 function remove(target: Json | undefined, path: string): Json | undefined {
     const tokens = decodePointer(path);
 
-    // The target is the root, so deleting it would result in a becoming undefined
     if (tokens.length === 0) return undefined;
 
     const [obj, key] = evaluatePointer(tokens, target, true);
@@ -109,8 +92,6 @@ function remove(target: Json | undefined, path: string): Json | undefined {
     return removeAt(target, tokens, obj, key);
 }
 
-// Removes an already-resolved [obj, key] pair without re-decoding/re-walking the pointer. Shared by
-// remove() and move(), which resolves "from" itself upfront and would otherwise redo the same work.
 function removeAt(
     target: Json | undefined,
     tokens: string[],
@@ -120,12 +101,8 @@ function removeAt(
     if (tokens.length === 0) return undefined;
 
     if (Array.isArray(obj)) {
-        // evaluatePointer() always resolves "-" to an explicit numeric index before returning
-        // (this is the only way removeAt() is ever called), so key is never the literal "-" here.
         obj.splice(key as number, 1);
     } else {
-        // Same reasoning as addAt(): the tokens.length === 0 check above guarantees key is
-        // defined here, since every caller passes evaluatePointer()'s own output.
         delete obj?.[key as never];
     }
 
@@ -136,18 +113,12 @@ function replace(target: Json | undefined, path: string, value: Json): Json | un
     const tokens = decodePointer(path);
     value = deepClone(value);
 
-    // The target is the root, so replace it would result in the value
     if (tokens.length === 0) return value;
 
     const [obj, key] = evaluatePointer(tokens, target, true);
 
-    // evaluatePointer() resolves "-" to the last element when the target must exist. Replacing that
-    // would silently overwrite it, whereas "-" means the nonexistent element after the last one.
     if (tokens[tokens.length - 1] === "-") throw new MissingError(tokens);
 
-    // The tokens.length === 0 check above guarantees key is defined here (evaluatePointer only
-    // ever leaves it undefined when tokens.length is 0 too).
-    // biome-ignore lint/style/noNonNullAssertion: We expect it to error here
     obj![key as keyof typeof obj] = value as never;
 
     return target;
@@ -159,8 +130,6 @@ function move(target: Json | undefined, from: string, to: string, preserveKeyOrd
 
     const [fromParent, fromKey, fromValue] = evaluatePointer(fromTokens, target, true);
 
-    // If both from and to point to the same parent object, then instead of a remove and add, we perform an inplace rename,
-    // preserving the order of the keys
     if (preserveKeyOrder) {
         const [toParent, toKey] = evaluatePointer(toTokens, target);
 
@@ -173,33 +142,23 @@ function move(target: Json | undefined, from: string, to: string, preserveKeyOrd
             typeof toKey === "string" &&
             (fromKey === toKey || !hasOwn(fromParent, toKey))
         ) {
-            // Renaming a key onto itself is a no-op - skip the rebuild entirely
             if (fromKey === toKey) return target;
 
             const renamed: JsonObject = {};
             for (const key in fromParent) setOwn(renamed, key === fromKey ? toKey : key, fromParent[key] as Json);
 
-            // fromParent is the document root itself, so the rebuilt object simply becomes the new root
             if (fromTokens.length === 1) return renamed;
 
-            // fromParent is nested: splice the rebuilt object back into its own parent's slot instead
-            // of returning it as if it were the whole document, which would orphan it from the tree
             const [grandParent, grandKey] = evaluatePointer(fromTokens.slice(0, -1), target);
-            // biome-ignore lint/style/noNonNullAssertion: grandParent must exist, we already walked this path above
             grandParent![grandKey as keyof typeof grandParent] = renamed as never;
             return target;
         }
     }
 
-    // Remove from the location we already resolved above - no need to re-decode/re-walk "from"
     const removed = removeAt(target, fromTokens, fromParent, fromKey);
 
-    // "to" must be resolved against the post-removal tree (removing from an array can shift indices
-    // that "to" passes through), so it can't reuse a pre-removal resolution
     const [toParent, toKey] = evaluatePointer(toTokens, removed);
 
-    // fromValue was just extracted above, so it's already uniquely owned - addAt() (unlike add())
-    // skips the deepClone that would otherwise be redundant here
     return addAt(removed, toTokens, toParent, toKey, fromValue);
 }
 

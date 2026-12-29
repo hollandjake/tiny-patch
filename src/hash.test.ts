@@ -1,6 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "bun:test";
 import { deepEquals } from "./deepEquals";
-import { cachedHash, type HashContext, hash, sortedHashArray } from "./hash";
+import { cachedHash, hash, type HashContext, sortedHashArray } from "./hash";
 import type { Json } from "./types";
 
 describe("hash", () => {
@@ -12,8 +12,7 @@ describe("hash", () => {
         ["negative zero", -0],
         ["positive number", 42],
         ["negative number", -42],
-        // biome-ignore lint/suspicious/noApproximativeNumericConstant: an arbitrary fractional test value, not meant to approximate Math.PI
-        ["fractional number", 3.14159],
+        ["fractional number", 1.25],
         ["NaN", NaN],
         ["Infinity", Infinity],
         ["-Infinity", -Infinity],
@@ -106,11 +105,6 @@ describe("hash", () => {
         const a = makeDeep();
         const b = makeDeep();
 
-        // Both go through the same (iterative fallback) code path at this depth, and must still
-        // agree with each other exactly as the recursive-only case does for shallow structures -
-        // otherwise the recursive/iterative split would be observable, not just an internal detail.
-        // (Unlike deepClone.ts/deepEquals.ts, hash.ts's recursion is heavy enough per frame that
-        // this depth genuinely does overflow here - confirmed via coverage, not assumed.)
         expect(hash(a)).toBe(hash(b));
 
         let ref: object = b;
@@ -161,9 +155,6 @@ describe("cachedHash", () => {
         const obj = { a: 1 };
         const first = cachedHash(obj, ctx);
         expect(ctx.cache.get(obj)).toBe(first);
-        // Mutate after caching - a fresh hash() would now differ, but cachedHash must still
-        // return the stale cached value since the ctx is only safe within a single diff() call
-        // (the contract documented in hash.ts), not across mutations.
         (obj as { a: number }).a = 2;
         expect(cachedHash(obj, ctx)).toBe(first);
     });
@@ -205,8 +196,6 @@ describe("sortedHashArray", () => {
 
     test("sorts a large array (native-sort path, above the insertion-sort threshold) correctly", () => {
         const ctx: HashContext = { hash, cache: new WeakMap() };
-        // Threshold is 128 - use an array comfortably above it, in reverse-ish order to avoid
-        // accidentally starting already-sorted.
         const input: number[] = Array.from({ length: 300 }, (_, i) => 300 - i);
         const result = sortedHashArray(input, ctx);
 
@@ -219,8 +208,6 @@ describe("sortedHashArray", () => {
 
     test("is stable: equal-hash (duplicate value) elements keep their original relative order", () => {
         const ctx: HashContext = { hash, cache: new WeakMap() };
-        // Every element hashes identically (all "dup"), so a stable sort must return them in
-        // original index order (0, 1, 2, ...) - any reordering would indicate an unstable sort.
         const input: string[] = Array.from({ length: 20 }, () => "dup");
         const result = sortedHashArray(input, ctx);
 

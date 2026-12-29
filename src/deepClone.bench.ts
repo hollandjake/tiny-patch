@@ -1,16 +1,8 @@
-import { bench, describe } from "vitest";
+import { withCodSpeed } from "@codspeed/tinybench-plugin";
+import { Bench } from "tinybench";
 import { deepClone } from "./deepClone";
 import { deepEquals } from "./deepEquals";
 import type { Json, JsonArray, JsonObject } from "./types";
-
-/**
- * Compares deepClone against the two common built-in alternatives:
- * - JSON.parse(JSON.stringify(x)) - the classic "free" deep clone
- * - structuredClone(x) - the native, spec'd deep clone (also handles non-JSON
- *   types, which is irrelevant here since every fixture is plain Json)
- *
- * Run via `npm run bench` (or `vitest bench --run src/deepClone.bench.ts`).
- */
 
 const providers = {
     deepClone: (val: Json) => deepClone(val),
@@ -57,7 +49,6 @@ const fixtures = {
     "deep chain (depth 1k)": buildDeepChain(1_000),
 } satisfies Record<string, Json>;
 
-// Sanity check correctness before benchmarking - all providers must agree.
 for (const [fixtureName, fixture] of Object.entries(fixtures)) {
     for (const [providerName, provider] of Object.entries(providers)) {
         const actual = provider(deepClone(fixture));
@@ -67,12 +58,16 @@ for (const [fixtureName, fixture] of Object.entries(fixtures)) {
     }
 }
 
-Object.entries(fixtures).forEach(([fixtureName, fixture]) => {
-    describe(fixtureName, () => {
-        Object.entries(providers).forEach(([providerName, provider]) => {
-            bench(providerName, () => {
-                provider(fixture);
-            });
+for (const [fixtureName, fixture] of Object.entries(fixtures)) {
+    const bench = withCodSpeed(new Bench({ name: fixtureName }));
+
+    Object.entries(providers).forEach(([providerName, provider]) => {
+        bench.add(providerName, () => {
+            provider(fixture);
         });
     });
-});
+
+    await bench.run();
+    console.log(fixtureName);
+    console.table(bench.table());
+}
