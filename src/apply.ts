@@ -2,8 +2,8 @@ import { BlockList } from "./blockList";
 import { deepClone } from "./deepClone";
 import { deepEquals } from "./deepEquals";
 import { InvalidOperationError, MissingError, TestError } from "./error";
-import { type Maxi, maximize, type Patch } from "./patch";
-import { decodePointer, decodeSegment, evaluatePointer, type OpenLists } from "./pointer";
+import { type Maxi, maximize, maximizeOp, type Patch } from "./patch";
+import { checkPointer, decodePointer, decodeSegment, depth, evaluatePath, isInside, type OpenLists } from "./pointer";
 import type { Json, JsonArray, JsonObject, MaybeReadonly } from "./types";
 import { hasOwn, setOwn } from "./utils";
 
@@ -14,9 +14,22 @@ export interface ApplyOptions {
      * default since it costs an extra rebuild of the parent object.
      */
     preserveKeyOrder?: boolean;
+    /**
+     * Change the target itself instead of a deep copy of it, which saves the time and memory of the
+     * copy. Always use the returned value: an operation on the root (path "") can return a different
+     * one. If an operation fails, the changes of the operations before it stay in the target.
+     */
+    mutate?: boolean;
+    /**
+     * Put the values of the patch into the document itself instead of deep copies of them, which is
+     * faster when they are large. Don't use the patch afterwards: it shares those values with the
+     * document, so a change to one shows in the other, also while the patch is being applied.
+     */
+    reusePatchValues?: boolean;
 }
 
 interface Run {
+    reuseValues: boolean;
     renames: Map<string, string> | undefined;
     keys: string[];
     values: Json[];
@@ -35,15 +48,28 @@ interface KeyPositions {
 }
 
 const UNORDERED_RUN_MIN_PATCH = 32;
+const NO_PATCH: Maxi.Patch = [];
 
+export function apply(target: Json | undefined, patch: Patch, options?: ApplyOptions): Json | undefined;
+export function apply(
+    target: MaybeReadonly<Json | undefined>,
+    patch: Patch,
+    options?: ApplyOptions & { mutate?: false },
+): Json | undefined;
 export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, options?: ApplyOptions): Json | undefined {
+    if (Array.isArray(patch) && patch.length === 1) {
+        return applySingle(target as Json | undefined, maximizeOp(patch[0]), options);
+    }
+
     const maxiPatch = maximize(patch);
     const numPatches = maxiPatch.length;
 
     const preserveKeyOrder = options?.preserveKeyOrder ?? false;
+    const reuseValues = options?.reusePatchValues ?? false;
     const run: Run | undefined =
         numPatches > (preserveKeyOrder ? 1 : UNORDERED_RUN_MIN_PATCH)
             ? {
+                  reuseValues,
                   renames: preserveKeyOrder ? new Map() : undefined,
                   keys: [],
                   values: [],
@@ -65,68 +91,93 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
         test(result, op.path, op.value);
     }
 
-    const next = maxiPatch[i];
-    if (next?.op !== "replace" || next.path !== "") result = deepClone(result);
+    if (!options?.mutate) {
+        const next = maxiPatch[i];
+        if (next?.op !== "replace" || next.path !== "") result = deepClone(result);
+    }
 
-    for (; i < numPatches; i++) {
-        const op = maxiPatch[i];
-        switch (op.op) {
-            case "add":
-                result = add(result, op.path, op.value, run, maxiPatch, i);
-                if (run !== undefined && run.last > i) i = run.last;
-                break;
-            case "remove":
-                result = remove(result, op.path, run, maxiPatch, i);
-                if (run !== undefined && run.last > i) i = run.last;
-                break;
-            case "replace":
-                result = replace(result, op.path, op.value, run);
-                break;
-            case "move":
-                result = move(result, op.from, op.path, preserveKeyOrder, run, maxiPatch, i);
-                if (run !== undefined && run.last > i) i = run.last;
-                break;
-            case "copy":
-                result = copy(result, op.from, op.path, run);
-                break;
-            case "test":
-                result = test(result, op.path, op.value, run);
-                break;
-            default:
-                throw new InvalidOperationError(op);
+    try {
+        for (; i < numPatches; i++) {
+            const op = maxiPatch[i];
+            switch (op.op) {
+                case "add":
+                    result = add(result, op.path, op.value, reuseValues, run, maxiPatch, i);
+                    if (run !== undefined && run.last > i) i = run.last;
+                    break;
+                case "remove":
+                    result = remove(result, op.path, run, maxiPatch, i);
+                    if (run !== undefined && run.last > i) i = run.last;
+                    break;
+                case "replace":
+                    result = replace(result, op.path, op.value, reuseValues, run);
+                    break;
+                case "move":
+                    result = move(result, op.from, op.path, options, run, maxiPatch, i);
+                    if (run !== undefined && run.last > i) i = run.last;
+                    break;
+                case "copy":
+                    result = copy(result, op.from, op.path, run);
+                    break;
+                case "test":
+                    result = test(result, op.path, op.value, run);
+                    break;
+                default:
+                    throw new InvalidOperationError(op);
+            }
+        }
+    } finally {
+        if (run !== undefined) {
+            for (const array of run.lists.keys()) closeList(array, run);
+            for (const object of run.positions.keys()) sortKeys(object, run);
         }
     }
-
-    if (run !== undefined) {
-        for (const array of run.lists.keys()) closeList(array, run);
-        for (const object of run.positions.keys()) sortKeys(object, run);
-    }
     return result;
+}
+
+function applySingle(target: Json | undefined, op: Maxi.Op, options: ApplyOptions | undefined): Json | undefined {
+    if (op.op === "test") {
+        test(target, op.path, op.value);
+        return options?.mutate ? target : deepClone(target);
+    }
+    if (!options?.mutate && (op.op !== "replace" || op.path !== "")) target = deepClone(target);
+    const reuseValues = options?.reusePatchValues ?? false;
+    switch (op.op) {
+        case "add":
+            return add(target, op.path, op.value, reuseValues, undefined, NO_PATCH, 0);
+        case "remove":
+            return remove(target, op.path, undefined, NO_PATCH, 0);
+        case "replace":
+            return replace(target, op.path, op.value, reuseValues, undefined);
+        case "move":
+            return move(target, op.from, op.path, options, undefined, NO_PATCH, 0);
+        case "copy":
+            return copy(target, op.from, op.path, undefined);
+    }
 }
 
 function add(
     target: Json | undefined,
     path: string,
     value: Json,
+    reuseValue: boolean,
     run?: Run,
     patch: Maxi.Patch = [],
     index = 0,
 ): Json | undefined {
-    const tokens = decodePointer(path);
-    const [parent, key] = evaluatePointer(tokens, target, false, run?.lists);
-    if (key === undefined) return deepClone(value);
+    const [parent, key] = evaluatePath(path, target, false, run?.lists);
+    if (key === undefined) return reuseValue ? value : deepClone(value);
 
     if (run === undefined || !applyArrayRun(run, parent, path, patch, index)) {
-        addAt(tokens, parent, key, deepClone(value), run);
+        addAt(path, parent, key, reuseValue ? value : deepClone(value), run);
     }
     return target;
 }
 
-function addAt(tokens: string[], parent: JsonObject | JsonArray, key: string, value: Json, run: Run | undefined): void {
+function addAt(path: string, parent: JsonObject | JsonArray, key: string, value: Json, run: Run | undefined): void {
     if (Array.isArray(parent)) {
         const index = Number(key);
         const list = openList(parent, index, run);
-        if (index > (list ?? parent).length) throw new MissingError(tokens);
+        if (index > (list ?? parent).length) throw new MissingError(decodePointer(path));
         if (list === undefined) parent.splice(index, 0, value);
         else list.insert(index, value);
     } else {
@@ -143,11 +194,9 @@ function remove(
     patch: Maxi.Patch,
     index: number,
 ): Json | undefined {
-    const tokens = decodePointer(path);
+    if (path === "") return undefined;
 
-    if (tokens.length === 0) return undefined;
-
-    const [parent, key] = evaluatePointer(tokens, target, true, run?.lists);
+    const [parent, key] = evaluatePath(path, target, true, run?.lists);
     if (key === undefined) return undefined;
 
     if (run === undefined || !applyArrayRun(run, parent, path, patch, index)) removeAt(parent, key, run);
@@ -186,7 +235,7 @@ function applyArrayRun(
         if (position === -1 || source > parent.length || (op.op === "remove" && parent[source] === undefined)) break;
 
         while (read < source) tail.push(parent[read++]);
-        if (op.op === "add") tail.push(deepClone(op.value));
+        if (op.op === "add") tail.push(run.reuseValues ? op.value : deepClone(op.value));
         else read++;
         end = first + tail.length;
         run.last = i;
@@ -252,16 +301,21 @@ function replaceAt(parent: JsonObject | JsonArray, key: string, value: Json, run
     else list.set(Number(key), value);
 }
 
-function replace(target: Json | undefined, path: string, value: Json, run: Run | undefined): Json | undefined {
-    const tokens = decodePointer(path);
-    value = deepClone(value);
+function replace(
+    target: Json | undefined,
+    path: string,
+    value: Json,
+    reuseValue: boolean,
+    run: Run | undefined,
+): Json | undefined {
+    if (!reuseValue) value = deepClone(value);
 
-    if (tokens.length === 0) return value;
+    if (path === "") return value;
 
-    const [parent, key] = evaluatePointer(tokens, target, true, run?.lists);
+    const [parent, key] = evaluatePath(path, target, true, run?.lists);
 
-    if (key === undefined || (Array.isArray(parent) && tokens[tokens.length - 1] === "-"))
-        throw new MissingError(tokens);
+    if (key === undefined || (Array.isArray(parent) && path.endsWith("/-")))
+        throw new MissingError(decodePointer(path));
 
     replaceAt(parent, key, value, run);
     return target;
@@ -292,7 +346,7 @@ function collectRun(
 
         if (op.op === "add") {
             keys.push(to);
-            values.push(deepClone(op.value));
+            values.push(run.reuseValues ? op.value : deepClone(op.value));
         } else {
             const from = siblingKey(op.from, prefix);
             if (from === undefined || !hasOwn(parent, from)) return;
@@ -383,22 +437,20 @@ function move(
     target: Json | undefined,
     from: string,
     to: string,
-    preserveKeyOrder: boolean,
+    options: ApplyOptions | undefined,
     run: Run | undefined,
     patch: Maxi.Patch,
     index: number,
 ): Json | undefined {
-    const fromTokens = decodePointer(from);
-    const toTokens = decodePointer(to);
+    checkPointer(from);
+    checkPointer(to);
 
-    const [fromParent, fromKey, fromValue] = evaluatePointer(fromTokens, target, true, run?.lists);
+    const [fromParent, fromKey, fromValue] = evaluatePath(from, target, true, run?.lists);
 
-    if (fromTokens.length < toTokens.length && fromTokens.every((token, i) => token === toTokens[i])) {
-        throw new MissingError(toTokens);
-    }
+    if (isInside(to, from)) throw new MissingError(decodePointer(to));
 
-    if (preserveKeyOrder && !Array.isArray(fromParent) && fromTokens.length === toTokens.length) {
-        const [toParent, toKey] = evaluatePointer(toTokens, target, false, run?.lists);
+    if (options?.preserveKeyOrder && !Array.isArray(fromParent) && depth(from) === depth(to)) {
+        const [toParent, toKey] = evaluatePath(to, target, false, run?.lists);
 
         if (
             fromKey !== undefined &&
@@ -427,12 +479,24 @@ function move(
                 finishRun(run, renamed);
                 run.keysCopied += keysCopied;
                 if (run.keysCopied > MIN_KEYS_COPIED) {
-                    run.rebuilds.set(renamed, (run.rebuilds.get(fromParent) ?? 0) + 1);
+                    const rebuilds = (run.rebuilds.get(fromParent) ?? 0) + 1;
                     run.rebuilds.delete(fromParent);
+                    run.rebuilds.set(options.mutate ? fromParent : renamed, rebuilds);
                 }
             }
 
-            const [grandParent, grandKey] = evaluatePointer(fromTokens.slice(0, -1), target, false, run?.lists);
+            if (options.mutate) {
+                for (const key of Object.keys(fromParent)) delete fromParent[key];
+                for (const key of Object.keys(renamed)) setOwn(fromParent, key, renamed[key]);
+                return target;
+            }
+
+            const [grandParent, grandKey] = evaluatePath(
+                from.slice(0, from.lastIndexOf("/")),
+                target,
+                false,
+                run?.lists,
+            );
             if (grandKey === undefined) return renamed;
 
             replaceAt(grandParent, grandKey, renamed, run);
@@ -440,38 +504,50 @@ function move(
         }
     }
 
-    if (fromKey !== undefined) removeAt(fromParent, fromKey, run);
+    if (fromKey === undefined) return fromValue;
 
-    const [toParent, toKey] = evaluatePointer(toTokens, fromKey === undefined ? undefined : target, false, run?.lists);
-    if (toKey === undefined) return fromValue;
-
-    if (
-        run !== undefined &&
-        fromKey !== undefined &&
-        fromParent === toParent &&
-        !Array.isArray(toParent) &&
-        !hasOwn(toParent, toKey)
-    ) {
-        collectRun(run, toParent, fromKey, toKey, to, patch, index);
-        toParent[toKey] = fromValue;
-        finishRun(run, toParent);
+    if (Array.isArray(fromParent)) {
+        removeAt(fromParent, fromKey, run);
+        try {
+            const [toParent, toKey] = evaluatePath(to, target, false, run?.lists);
+            if (toKey === undefined) return fromValue;
+            addAt(to, toParent, toKey, fromValue, run);
+        } catch (e) {
+            addAt(from, fromParent, fromKey, fromValue, run);
+            throw e;
+        }
         return target;
     }
 
-    addAt(toTokens, toParent, toKey, fromValue, run);
+    const [toParent, toKey] = evaluatePath(to, target, false, run?.lists);
+    if (Array.isArray(toParent) && toKey !== undefined) {
+        addAt(to, toParent, toKey, fromValue, run);
+        removeAt(fromParent, fromKey, run);
+        return target;
+    }
+
+    removeAt(fromParent, fromKey, run);
+    if (toKey === undefined) return fromValue;
+
+    if (run !== undefined && fromParent === toParent && !hasOwn(toParent, toKey)) {
+        collectRun(run, fromParent, fromKey, toKey, to, patch, index);
+        fromParent[toKey] = fromValue;
+        finishRun(run, fromParent);
+        return target;
+    }
+
+    addAt(to, toParent, toKey, fromValue, run);
     return target;
 }
 
 function copy(target: Json | undefined, from: string, to: string, run: Run | undefined): Json | undefined {
-    const fromTokens = decodePointer(from);
-    const [, , value] = evaluatePointer(fromTokens, target, true, run?.lists);
+    const [, , value] = evaluatePath(from, target, true, run?.lists);
     settle(value, run);
-    return add(target, to, value, run);
+    return add(target, to, value, false, run);
 }
 
 function test(target: Json | undefined, path: string, test: Json | undefined, run?: Run): Json | undefined {
-    const tokens = decodePointer(path);
-    const [, , value] = evaluatePointer(tokens, target, true, run?.lists);
+    const [, , value] = evaluatePath(path, target, true, run?.lists);
 
     if (run !== undefined && run.lists.size > 0) settle(value, run);
     if (!deepEquals(value, test)) {

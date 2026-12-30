@@ -1,7 +1,7 @@
 {
   "src/apply.ts": {
     "local/no-comments": {
-      "count": 1
+      "count": 3
     }
   },
   "src/diff.ts": {

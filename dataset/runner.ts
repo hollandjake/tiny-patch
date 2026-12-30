@@ -32,13 +32,45 @@ const ALGORITHMS: Record<string, Algorithm> = {
     "JSON8 patch": (a, b) => json8.diff(a, b),
 };
 
+const APPLIERS: Record<string, { mutates: boolean; apply: (document: any, patch: any) => unknown }> = {
+    "tiny-patch": { mutates: false, apply: (document, patch) => tinypatch.apply(document, patch) },
+    "tiny-patch (mutate)": {
+        mutates: true,
+        apply: (document, patch) => tinypatch.apply(document, patch, { mutate: true }),
+    },
+    "tiny-patch (mutate, reusePatchValues)": {
+        mutates: true,
+        apply: (document, patch) => tinypatch.apply(document, patch, { mutate: true, reusePatchValues: true }),
+    },
+    jiff: { mutates: false, apply: (document, patch) => jiff.patch(patch, document) },
+    "jiff (patchInPlace)": { mutates: true, apply: (document, patch) => jiff.patchInPlace(patch, document) },
+    "Fast-JSON-Patch": {
+        mutates: false,
+        apply: (document, patch) => jsonpatch.applyPatch(document, patch, false, false).newDocument,
+    },
+    "Fast-JSON-Patch (mutateDocument)": {
+        mutates: true,
+        apply: (document, patch) => jsonpatch.applyPatch(document, patch).newDocument,
+    },
+    rfc6902: {
+        mutates: true,
+        apply: (document, patch) => {
+            rfc6902.applyPatch(document, patch);
+            return document;
+        },
+    },
+    "JSON8 patch": { mutates: true, apply: (document, patch) => json8.apply(document, patch).doc },
+};
+
 export type Results = Record<string, { byteLength: number; duration: number }[]>;
+export type ApplyResults = Record<string, { mutates: boolean; durations: number[] }>;
+export type SourceResults = { diff: Results; apply: ApplyResults };
 
 async function readJson(file: string) {
     return JSON.parse(await fs.readFile(file, "utf8"));
 }
 
-async function run(source: (typeof SOURCES)[number]) {
+async function run(source: (typeof SOURCES)[number]): Promise<SourceResults> {
     const dataDir = path.join(import.meta.dirname, source);
 
     const versions = (await fs.readdir(dataDir))
@@ -73,9 +105,40 @@ async function run(source: (typeof SOURCES)[number]) {
         }
     }
 
+    return { diff: results, apply: runApply(documents) };
+}
+
+function runApply(documents: any[]): ApplyResults {
+    const appliers = Object.entries(APPLIERS);
+    const results: ApplyResults = Object.fromEntries(
+        appliers.map(([name, { mutates }]) => [name, { mutates, durations: [] }]),
+    );
+    const changes = documents.slice(0, -1).map((from, i) => ({
+        from: JSON.stringify(from),
+        patch: JSON.stringify(tinypatch.diff(from, documents[i + 1])),
+        to: documents[i + 1],
+    }));
+
+    for (let round = -WARMUP_ROUNDS; round < 1; round++) {
+        for (const [i, { from, patch, to }] of changes.entries()) {
+            const first = i % appliers.length;
+            for (const [name, { apply }] of [...appliers.slice(first), ...appliers.slice(0, first)]) {
+                const inputs = Array.from({ length: ITERATIONS }, () => [JSON.parse(from), JSON.parse(patch)]);
+                let result: unknown;
+
+                const start = process.hrtime.bigint();
+                for (const [document, operations] of inputs) result = apply(document, operations);
+                const end = process.hrtime.bigint();
+
+                if (!tinypatch.deepEquals(result as tinypatch.Json, to)) throw new Error(`${name}: wrong result`);
+                if (round === 0) results[name].durations.push(Number(end - start) / ITERATIONS);
+            }
+        }
+    }
+
     return results;
 }
 
-const resultsBySource: Partial<Record<(typeof SOURCES)[number], Results>> = {};
+const resultsBySource: Partial<Record<(typeof SOURCES)[number], SourceResults>> = {};
 for (const source of SOURCES) resultsBySource[source] = await run(source);
 console.log(JSON.stringify(resultsBySource));

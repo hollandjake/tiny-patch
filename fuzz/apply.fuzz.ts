@@ -37,6 +37,56 @@ fuzz(
     fc.property(longListChange, fc.boolean(), matchesReference),
 );
 
+const matchesReferenceInPlace = ({ from, patch, to }: Change, preserveKeyOrder: boolean) => {
+    const target = structuredClone(from);
+    const before = JSON.stringify(patch);
+    const result = apply(target, patch, { preserveKeyOrder, mutate: true });
+
+    expect(result).toEqual(to);
+    expect(JSON.stringify(result)).toBe(JSON.stringify(apply(from, patch, { preserveKeyOrder })) as string);
+    expect(JSON.stringify(patch)).toBe(before);
+    if (typeof from === "object" && patch.every(({ path }) => path !== "")) expect(result).toBe(target);
+};
+
+fuzz("apply with mutate gives the same result as rfc6902", fc.property(change, fc.boolean(), matchesReferenceInPlace));
+
+fuzz(
+    "apply with mutate on long lists gives the same result as rfc6902",
+    fc.property(longListChange, fc.boolean(), matchesReferenceInPlace),
+);
+
+fuzz(
+    "apply with reusePatchValues gives the same result as rfc6902",
+    fc.property(
+        fc.oneof(change, longListChange),
+        fc.boolean(),
+        fc.boolean(),
+        ({ from, patch, to }, preserveKeyOrder, mutate) => {
+            const ownPatch = JSON.parse(JSON.stringify(patch)) as Patch;
+            const options = { preserveKeyOrder, mutate, reusePatchValues: true };
+            const before = JSON.stringify(from);
+
+            expect(apply(mutate ? structuredClone(from) : from, ownPatch, options)).toEqual(to);
+            expect(JSON.stringify(from)).toBe(before);
+        },
+    ),
+);
+
+fuzz(
+    "a failing operation keeps the changes before it and changes nothing itself",
+    fc.property(fc.oneof(change, longListChange), operation, fc.boolean(), ({ from, patch }, op, preserveKeyOrder) => {
+        const options = { preserveKeyOrder, mutate: true };
+        const expected = apply(from, patch, { preserveKeyOrder });
+        try {
+            apply(structuredClone(expected), [op]);
+        } catch {
+            const target = structuredClone(from);
+            expect(() => apply(target, [...patch, op], options)).toThrow();
+            expect(JSON.stringify(target)).toBe(JSON.stringify(expected) as string);
+        }
+    }),
+);
+
 const strictOperation = operation.filter((op) =>
     [op.path, "from" in op ? op.from : ""].every((path) => !path.split("/").includes("-")),
 );

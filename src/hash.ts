@@ -169,15 +169,20 @@ export type HashCache = WeakMap<object, number>;
 
 export type HashFn = (val: Json) => number;
 
-export interface HashContext {
+export interface LazyHashContext {
     hash: HashFn;
-    cache: HashCache;
+    cache: HashCache | undefined;
     arrayDepth?: number | undefined;
     differences?: Map<unknown, unknown> | undefined;
 }
 
-export function cachedHash<T>(value: T, ctx: HashContext): number {
+export interface HashContext extends LazyHashContext {
+    cache: HashCache;
+}
+
+export function cachedHash<T>(value: T, ctx: LazyHashContext): number {
     if (value === null || typeof value !== "object") return ctx.hash(value as Json);
+    ctx.cache ??= new WeakMap();
     let h = ctx.cache.get(value as object);
     if (h === undefined) {
         h =

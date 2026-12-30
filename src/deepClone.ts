@@ -12,8 +12,21 @@ function cloneRecursive<T extends Json>(val: T): T {
     if (typeof val !== "object" || val === null) return val;
     try {
         if (Array.isArray(val)) {
+            const length = val.length;
+            const first = val[0];
+            if (first !== null && typeof first === "object") {
+                const out: JsonArray = [cloneRecursive(first)];
+                for (let i = 1; i < length; i++) {
+                    const value = val[i];
+                    if (value !== null && typeof value === "object") out[i] = cloneRecursive(value);
+                    else if (value !== undefined || i in val) out[i] = value;
+                }
+                if (out.length !== length) out.length = length;
+                return out as T;
+            }
+
             const out: JsonArray = val.slice();
-            for (let i = 0, l = out.length; i < l; i++) {
+            for (let i = 1; i < length; i++) {
                 const value = out[i];
                 if (value !== null && typeof value === "object") out[i] = cloneRecursive(value);
             }
