@@ -5,11 +5,9 @@ on:
   push:
     branches:
       - main
-  workflow_call: {}
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
   id-token: write
 
 name: benchmark

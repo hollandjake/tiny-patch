@@ -41,14 +41,14 @@
     ],
     "scripts": {
         "bench": "for f in src/*.bench.ts; do node --experimental-strip-types --import ./bench.hooks.mjs $f || exit 1; done",
-        "build": "bun build.js",
+        "build": "bun build.ts",
         "check": "bun lint --no-inline-config --max-warnings=0 && bun fmt --check",
         "check:fix": "bun lint --no-inline-config --fix --max-warnings=0; bun fmt",
         "fuzz": "bun test ./fuzz/apply.fuzz.ts ./fuzz/diff.fuzz.ts ./fuzz/values.fuzz.ts",
         "test": "bun test",
         "test:coverage": "bun test --coverage",
         "test:watch": "bun test --watch",
-        "type:check": "tsc --noEmit"
+        "type:check": "bun check --no-script"
     },
     "devDependencies": {
         "@codspeed/core": "^6.1.1",
@@ -66,6 +66,5 @@
         "bun": ">=1.0.0",
         "deno": ">=1.0.0",
         "node": ">=11.0.0"
-    },
-    "readme": "./README.md"
+    }
 }

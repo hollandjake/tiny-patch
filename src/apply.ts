@@ -1,7 +1,7 @@
 import { BlockList } from "./blockList";
 import { deepClone } from "./deepClone";
 import { deepEquals } from "./deepEquals";
-import { InvalidOperationError, MissingError, TestError } from "./error";
+import { MissingError, TestError } from "./error";
 import { type Maxi, maximize, maximizeOp, type Patch } from "./patch";
 import {
     checkPointer,
@@ -47,6 +47,9 @@ interface Run {
     positions: Map<JsonObject, KeyPositions>;
     shifted: Map<JsonArray, number>;
     lists: OpenLists;
+    hasRemoved: boolean;
+    added: Map<JsonObject, number>;
+    emptied: Map<JsonObject, string[]>;
 }
 
 interface KeyPositions {
@@ -87,6 +90,9 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
                   positions: new Map(),
                   shifted: new Map(),
                   lists: new Map(),
+                  hasRemoved: false,
+                  added: new Map(),
+                  emptied: new Map(),
               }
             : undefined;
 
@@ -129,13 +135,12 @@ export function apply(target: MaybeReadonly<Json | undefined>, patch: Patch, opt
                 case "test":
                     result = test(result, op.path, op.value, run);
                     break;
-                default:
-                    throw new InvalidOperationError(op);
             }
         }
     } finally {
         if (run !== undefined) {
             for (const array of run.lists.keys()) closeList(array, run);
+            for (const object of run.emptied.keys()) deleteEmptied(object, run);
             for (const object of run.positions.keys()) sortKeys(object, run);
         }
     }
@@ -168,9 +173,9 @@ function add(
     path: string,
     value: Json,
     reuseValue: boolean,
-    run?: Run,
-    patch: Maxi.Patch = [],
-    index = 0,
+    run: Run | undefined,
+    patch: Maxi.Patch,
+    index: number,
 ): Json | undefined {
     const [parent, key] = evaluatePath(path, target, false, run?.lists);
     if (key === undefined) return reuseValue ? value : deepClone(value);
@@ -189,7 +194,7 @@ function addAt(path: string, parent: JsonObject | JsonArray, key: string, value:
         if (list === undefined) parent.splice(index, 0, value);
         else list.insert(index, value);
     } else {
-        setOwn(parent, key, value);
+        addKey(parent, key, value, run);
         const positions = run?.positions.get(parent);
         if (positions !== undefined && !positions.byKey.has(key)) positions.byKey.set(key, ++positions.last);
     }
@@ -270,9 +275,38 @@ function removeAt(parent: JsonObject | JsonArray, key: string, run: Run | undefi
         if (list === undefined) parent.splice(index, 1);
         else list.remove(index);
     } else {
-        delete parent[key];
+        deleteKey(parent, key, run);
         run?.positions.get(parent)?.byKey.delete(key);
     }
+}
+
+const MIN_ADDED_KEYS = 32;
+
+function addKey(object: JsonObject, key: string, value: Json, run: Run | undefined): void {
+    if (run?.hasRemoved) {
+        run.added.set(object, (run.added.get(object) ?? 0) + 1);
+        if (run.emptied.size > 0 && object[key] === undefined) delete object[key];
+    }
+    setOwn(object, key, value);
+}
+
+function deleteKey(object: JsonObject, key: string, run: Run | undefined): void {
+    if (run === undefined || !((run.added.get(object) ?? 0) > MIN_ADDED_KEYS)) {
+        if (run !== undefined) run.hasRemoved = true;
+        delete object[key];
+        return;
+    }
+    const emptied = run.emptied.get(object);
+    if (emptied === undefined) run.emptied.set(object, [key]);
+    else emptied.push(key);
+    setOwn(object, key, undefined as unknown as Json);
+}
+
+function deleteEmptied(object: JsonObject, run: Run): void {
+    const emptied = run.emptied.get(object);
+    if (emptied === undefined) return;
+    for (const key of emptied) if (hasOwn(object, key) && object[key] === undefined) delete object[key];
+    run.emptied.delete(object);
 }
 
 const LIST_MIN_LENGTH = 4096;
@@ -389,7 +423,6 @@ function isIndexKey(key: string): boolean {
 }
 
 function getPositions(object: JsonObject, run: Run): KeyPositions | undefined {
-    if (run.rebuilds.size === 0) return undefined;
     let positions = run.positions.get(object);
     if (positions === undefined && (run.rebuilds.get(object) ?? 0) >= MAX_REBUILDS) {
         const byKey = new Map<string, number>();
@@ -400,14 +433,20 @@ function getPositions(object: JsonObject, run: Run): KeyPositions | undefined {
     return positions;
 }
 
-function renameInPlace(object: JsonObject, from: string, to: string, positions: KeyPositions): void {
+function renameInPlace(
+    object: JsonObject,
+    from: string,
+    to: string,
+    positions: KeyPositions,
+    run: Run | undefined,
+): void {
     const { byKey } = positions;
     const position = isIndexKey(from) ? --positions.first : (byKey.get(from) as number);
     byKey.delete(from);
     byKey.set(to, position);
     const value = object[from];
-    delete object[from];
-    setOwn(object, to, value);
+    deleteKey(object, from, run);
+    addKey(object, to, value, run);
 }
 
 function sortKeys(object: JsonObject, run: Run): void {
@@ -423,13 +462,16 @@ function sortKeys(object: JsonObject, run: Run): void {
 }
 
 function settle(value: Json | undefined, run: Run | undefined): void {
-    if (run === undefined || run.positions.size + run.lists.size === 0) return;
+    if (run === undefined || run.positions.size + run.lists.size + run.emptied.size === 0) return;
     const stack = [value];
     while (stack.length > 0) {
         const current = stack.pop();
         if (typeof current !== "object" || current === null) continue;
         if (Array.isArray(current)) closeList(current, run);
-        else sortKeys(current, run);
+        else {
+            deleteEmptied(current, run);
+            sortKeys(current, run);
+        }
         for (const child of Array.isArray(current) ? current : Object.values(current)) stack.push(child);
     }
 }
@@ -462,13 +504,14 @@ function move(
             fromKey !== undefined &&
             toKey !== undefined &&
             fromParent === toParent &&
-            (fromKey === toKey || !hasOwn(fromParent, toKey))
+            (fromKey === toKey || !hasOwn(fromParent, toKey) || fromParent[toKey] === undefined)
         ) {
             if (fromKey === toKey) return target;
 
+            if (run !== undefined && !run.positions.has(fromParent)) deleteEmptied(fromParent, run);
             const positions = run === undefined ? undefined : getPositions(fromParent, run);
             if (positions !== undefined) {
-                renameInPlace(fromParent, fromKey, toKey, positions);
+                renameInPlace(fromParent, fromKey, toKey, positions, run);
                 return target;
             }
 
@@ -539,7 +582,7 @@ function move(
 
     if (run !== undefined && fromParent === toParent && !hasOwn(toParent, toKey)) {
         collectRun(run, fromParent, fromKey, toKey, to, patch, index);
-        setOwn(fromParent, toKey, fromValue);
+        addKey(fromParent, toKey, fromValue, run);
         finishRun(run, fromParent);
         return target;
     }
@@ -551,13 +594,13 @@ function move(
 function copy(target: Json | undefined, from: string, to: string, run: Run | undefined): Json | undefined {
     const [, , value] = evaluatePath(from, target, true, run?.lists);
     settle(value, run);
-    return add(target, to, value, false, run);
+    return add(target, to, value, false, run, NO_PATCH, 0);
 }
 
 function test(target: Json | undefined, path: string, test: Json | undefined, run?: Run): Json | undefined {
     const [, , value] = evaluatePath(path, target, true, run?.lists);
 
-    if (run !== undefined && run.lists.size > 0) settle(value, run);
+    if (run !== undefined && run.lists.size + run.emptied.size > 0) settle(value, run);
     if (!deepEquals(value, test)) {
         settle(value, run);
         throw new TestError(deepClone(value), test);

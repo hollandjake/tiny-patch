@@ -2,8 +2,6 @@ import type { Json, JsonObject, MaybeReadonly } from "./types";
 import { hasOwn } from "./utils";
 
 export function deepEquals(a: MaybeReadonly<Json | undefined>, b: MaybeReadonly<Json | undefined>): boolean {
-    if (a === b) return true;
-    if (a === undefined || b === undefined) return false;
     return equalRecursive(a, b, undefined);
 }
 
@@ -15,7 +13,6 @@ export function deepEqualsOnce(
     found: Differences,
 ): boolean {
     if (a === b) return true;
-    if (a === undefined || b === undefined) return false;
     if (found.differences !== undefined && found.differences.get(a) === b) return false;
     return equalRecursive(a, b, found);
 }
@@ -28,7 +25,11 @@ function recordDifference(x: unknown, y: unknown, found: Differences | undefined
     return false;
 }
 
-function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>, found: Differences | undefined): boolean {
+function equalRecursive(
+    a: MaybeReadonly<Json | undefined>,
+    b: MaybeReadonly<Json | undefined>,
+    found: Differences | undefined,
+): boolean {
     if (a === b) return true;
     if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
 

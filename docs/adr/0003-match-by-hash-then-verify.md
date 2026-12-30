@@ -12,4 +12,7 @@
 - The default hash never guesses an identity from fields such as `id`. Callers opt in with `DiffOptions.hash`.
 - Hashes are cached by reference for one `diff` call only. Keeping them longer would return stale hashes for values that the caller changed in between.
 - Elements that line up are matched by content, not by hash (ADR 0002). A custom `hash` always decides how elements match, so it turns that shortcut off.
+- A custom `hash` can return any number. Hashes used to be cut to 32 bits when matching elements, so ids that differ by a multiple of 2³², or only in their fraction, all counted as the same one. Moving 5 of 20 such elements took 2,019 bytes instead of 196.
+- A removed object or array becomes a `move` if an equal one is added under another key. That used to need the same reference on both sides, which parsed JSON never has. Renaming 1,000 keys of small objects now takes 43,781 bytes instead of 112,561. Finding them makes `diff` 1.7x slower on Node and 1.5x on Bun, and 1.3x and 1.1x if all 1,000 are different. The dataset documents take as long as before. [0002](0002-hand-optimised-hot-paths.md) explains how they are found.
+- With a custom `hash`, such a value is moved if the hash is the same, and its differences are added to the patch.
 - A value that only shares a hash with the default `hash` is added, not copied and corrected. With a custom `hash`, each source is corrected in a copy once at most. Otherwise 300 elements with one `id`, the first of them large, turned 6 kB of input into a 3 MB patch.

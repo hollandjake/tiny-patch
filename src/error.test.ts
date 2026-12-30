@@ -6,6 +6,7 @@ describe("PointerError", () => {
         const err = new PointerError("Invalid key 'a' for 1");
         expect(err).toBeInstanceOf(Error);
         expect(err.message).toBe("Invalid key 'a' for 1");
+        expect(err.name).toBe("PointerError");
     });
 });
 

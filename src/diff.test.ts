@@ -291,6 +291,145 @@ describe("diff - object key handling", () => {
         expect(apply(a, patch)).toEqual(b);
     });
 
+    describe("a removed object or array that reappears under a different key", () => {
+        const byId = (value: Json) => hash((value as { id?: number } | null)?.id ?? value);
+
+        test("is moved when its content is equal", () => {
+            const patch = diff({ a: { x: 1, y: [2] }, b: [3] }, { c: [3], d: { y: [2], x: 1 } });
+            expect(patch).toEqual([
+                { op: "move", from: "/b", path: "/c" },
+                { op: "move", from: "/a", path: "/d" },
+            ]);
+        });
+
+        test("is moved in long patches too, each one once", () => {
+            const from = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`old${i}`, { id: i % 50 }]));
+            const to = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`new${i}`, { id: i % 50 }]));
+            const patch = diff(from, to);
+            expect(patch.filter(({ op }) => op === "move")).toHaveLength(200);
+            expect(patch).toHaveLength(201);
+            expect(apply(from, patch)).toEqual(to);
+        });
+
+        test("is moved after a simple value was, in a long patch", () => {
+            const from = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`old${i}`, i % 2 ? i % 6 : { i }]));
+            const to = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`new${i}`, i % 2 ? i % 6 : { i }]));
+            const patch = diff(from, { first: 1, ...to });
+            expect(patch.filter(({ op }) => op === "move")).toHaveLength(40);
+            expect(patch).toHaveLength(41);
+            expect(apply(from, patch)).toEqual({ first: 1, ...to });
+        });
+
+        test("does not hash removed objects when only simple values are added", () => {
+            const from = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`old${i}`, { i }]));
+            const hashed: Json[] = [];
+            const spy = (value: Json) => {
+                hashed.push(value);
+                return hash(value);
+            };
+            diff(from, { a: 1, b: "x" }, { hash: spy });
+            expect(hashed.filter((value) => typeof value === "object")).toEqual([]);
+        });
+
+        test.each<[string, (i: number) => Json]>([
+            ["their first member", (i) => ({ id: i, tags: ["a"] })],
+            ["a later member", (i) => ({ type: "row", kind: "x", id: i })],
+            ["a nested member", (i) => ({ at: { x: i }, size: [1] })],
+            ["an element", (i) => [i, "a"]],
+            ["a member that only repeats late", (i) => ({ a: Math.min(i, 38), b: [i] })],
+            ["a member that some do not have", (i): Json => (i % 2 ? { id: i } : { name: `${i}` })],
+            ["nothing but members without a number or text", (i) => ({ a: i % 2 === 0, b: [i % 3 === 0, null] })],
+        ])("is found in long patches when values differ in %s", (_, create) => {
+            const from = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`old${i}`, create(i)]));
+            const to = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`new${i}`, create(39 - i)]));
+            const patch = diff(from, to);
+            expect(patch.map(({ op }) => op)).toEqual(Array.from({ length: 40 }, () => "move"));
+            expect(apply(from, patch)).toEqual(to);
+        });
+
+        test("is not moved when only its hash is equal", () => {
+            expect(hash("b6")).toBe(hash("dp"));
+            expect(diff({ a: ["b6"] }, { b: ["dp"] }).map(({ op }) => op)).toEqual(["remove", "add"]);
+            const from = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`old${i}`, ["b6", i]]));
+            const to = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`new${i}`, ["dp", i]]));
+            const patch = diff(from, to);
+            expect(patch.some(({ op }) => op === "move")).toBe(false);
+            expect(apply(from, patch)).toEqual(to);
+        });
+
+        test.each([1, 20])("is moved and then edited when a custom hash matches it (%i keys)", (count) => {
+            const create = (prefix: string, name: string) =>
+                Object.fromEntries(Array.from({ length: count }, (_, id) => [`${prefix}${id}`, { id, name }]));
+            const [from, to] = [create("old", "Ann"), create("new", "Bob")];
+            const patch = diff(from, to, { hash: byId });
+            expect(patch.slice(0, 2)).toEqual([
+                { op: "move", from: "/old0", path: "/new0" },
+                { op: "replace", path: "/new0/name", value: "Bob" },
+            ]);
+            expect(patch).toHaveLength(count * 2);
+            expect(apply(from, patch)).toEqual(to);
+        });
+    });
+
+    describe("an added value that was removed and is also unchanged elsewhere", () => {
+        const shared = () => ({ x: 1 });
+        const byId = (value: Json) => hash((value as { id?: number } | null)?.id ?? value);
+        const filler = (prefix: string, count: number) =>
+            Object.fromEntries(Array.from({ length: count }, (_, i) => [`${prefix}${i}`, `${prefix}${i}`]));
+
+        test.each([0, 20])("is moved once and then copied (%i other removed keys)", (count) => {
+            const from = { ...filler("old", count), a: shared(), k: shared() };
+            const to = { k: shared(), b: shared(), c: shared(), d: shared() };
+            const patch = diff(from, to);
+            expect(patch.filter(({ op }) => op !== "remove")).toEqual([
+                { op: "move", from: "/a", path: "/b" },
+                { op: "copy", from: "/k", path: "/c" },
+                { op: "copy", from: "/k", path: "/d" },
+            ]);
+            expect(patch).toHaveLength(count + 3);
+            expect(apply(from, patch)).toEqual(to);
+        });
+
+        test("is moved when it is a simple value", () => {
+            expect(diff({ a: 1, k: 1 }, { b: 1, k: 1 })).toEqual([{ op: "move", from: "/a", path: "/b" }]);
+        });
+
+        test.each([0, 20])("is copied when the removal can't wait (%i other removed keys)", (count) => {
+            const from: Json = { ...filler("old", count), l: [{ v: shared() }, { q: 1 }], k: shared() };
+            const to: Json = { l: [{ q: 1 }, {}], k: shared(), n: shared() };
+            const patch = diff(from, to);
+            expect(patch).toContainEqual({ op: "copy", from: "/k", path: "/n" });
+            expect(patch.some(({ op }) => op === "move")).toBe(false);
+            expect(apply(from, patch)).toEqual(to);
+        });
+
+        test.each([0, 20])(
+            "is copied when a custom hash also matches a different one (%i other removed keys)",
+            (count) => {
+                const from = { ...filler("old", count), a: { id: 1, name: "Ann" }, k: { id: 1, name: "Bob" } };
+                const to = { k: { id: 1, name: "Bob" }, b: { id: 1, name: "Bob" } };
+                const patch = diff(from, to, { hash: byId });
+                expect(patch.filter(({ op }) => op !== "remove")).toEqual([{ op: "copy", from: "/k", path: "/b" }]);
+                expect(apply(from, patch)).toEqual(to);
+            },
+        );
+
+        test("is moved and edited when a custom hash finds no equal one", () => {
+            const from = { a: { id: 1, name: "Ann" }, k: { id: 1, name: "Bob" } };
+            const to = { k: { id: 1, name: "Bob" }, b: { id: 1, name: "Eve" } };
+            expect(diff(from, to, { hash: byId })).toEqual([
+                { op: "move", from: "/a", path: "/b" },
+                { op: "replace", path: "/b/name", value: "Eve" },
+            ]);
+        });
+
+        test("keeps the first unchanged value as the source, however many moves come before", () => {
+            const from = { list: [shared(), 0], k: shared(), a: 1, z: { a: 2 } };
+            const to = { list: [shared(), 1], k: shared(), b: 1, z: { b: 2 }, n: shared() };
+            expect(diff(from, to)).toContainEqual({ op: "copy", from: "/k", path: "/n" });
+        });
+    });
+
     test("short-circuits nested empty arrays (both old and new empty at a nested path)", () => {
         const a = { arr: [] as Json[], y: 1 };
         const b = { arr: [] as Json[], y: 2 };
@@ -787,6 +926,17 @@ describe("many added keys", () => {
         expect(apply(a, patch)).toEqual(b);
     });
 
+    test.each([
+        ["further apart than 32 bits", 2 ** 32],
+        ["fractions", 1 / 64],
+    ])("a custom hash can return numbers that are %s", (_, step) => {
+        const hashId = (value: Json) => (value as { id: number }).id;
+        const users = Array.from({ length: 100 }, (_, i) => ({ id: i * step, name: `user ${i}` }));
+        expect(diff(users, [...users.slice(1), users[0]], { hash: hashId })).toEqual([
+            { op: "move", from: "/0", path: "/99" },
+        ]);
+    });
+
     test("a custom hash returning NaN never matches", () => {
         const patch = diff({ a: 1 }, { a: 1, ...added(100, () => 1) }, { hash: () => Number.NaN });
         expect(patch.every((op) => op.op === "add")).toBe(true);
@@ -808,12 +958,12 @@ describe("many added keys", () => {
         ]);
     });
 
-    test("does not move a removed value when an earlier operation has the same value", () => {
-        expect(diff({ a: 1, b: 2 }, { b: 1, c: 1 })).toEqual([
-            { op: "replace", path: "/b", value: 1 },
-            { op: "remove", path: "/a" },
-            { op: "add", path: "/c", value: 1 },
-        ]);
+    test.each([0, 20])("moves a removed value that an earlier operation also sets (%i other keys)", (count) => {
+        const others = Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, i + 10]));
+        const patch = diff({ a: 1, ...others, b: 2 }, { b: 1, c: 1 });
+        expect(patch[0]).toEqual({ op: "replace", path: "/b", value: 1 });
+        expect(patch[patch.length - 1]).toEqual({ op: "move", from: "/a", path: "/c" });
+        expect(patch).toHaveLength(count + 2);
     });
 
     const removed = (n: number, value: (i: number) => Json) =>

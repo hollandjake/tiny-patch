@@ -1,6 +1,11 @@
 import type { Maxi } from "./patch";
 
-export class PointerError extends Error {}
+export class PointerError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "PointerError";
+    }
+}
 
 export function toText(value: unknown, format: (value: unknown) => string = String): string {
     try {
