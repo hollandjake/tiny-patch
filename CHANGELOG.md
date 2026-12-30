@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.1.0](https://github.com/hollandjake/tiny-patch/compare/v2.0.5...v2.1.0) (2026-12-30)
+
+
+### Features
+
+* add mutate and reusePatchValues options to apply ([f427a09](https://github.com/hollandjake/tiny-patch/commit/f427a091dc2c8d3d2d4813926838b9b7a7a89ea6))
+
+
+### Bug Fixes
+
+* follow the RFC for every pointer ([26968cf](https://github.com/hollandjake/tiny-patch/commit/26968cf6e43c1239f5a8a386a379fa683e193063))
+* ignore keys that other code adds to Object.prototype ([26968cf](https://github.com/hollandjake/tiny-patch/commit/26968cf6e43c1239f5a8a386a379fa683e193063))
+
+
+### Performance Improvements
+
+* escape and unescape pointer keys in one loop ([26968cf](https://github.com/hollandjake/tiny-patch/commit/26968cf6e43c1239f5a8a386a379fa683e193063))
+* make diff and apply faster for small documents and patches ([f427a09](https://github.com/hollandjake/tiny-patch/commit/f427a091dc2c8d3d2d4813926838b9b7a7a89ea6))
+
 ## [2.0.5](https://github.com/hollandjake/tiny-patch/compare/v2.0.4...v2.0.5) (2026-12-29)
 
 
