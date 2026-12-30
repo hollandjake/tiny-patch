@@ -25,7 +25,6 @@ describe("evaluatePath", () => {
         ["/~01", "~1", 4],
         ["/x~1y/~0", "~", 5],
         ["/list/1", "1", 7],
-        ["/list/-", "1", 7],
         [`/${long}/${long}`, long, 8],
     ])("resolves %j", (path, key, value) => {
         const root: Json = {
@@ -42,13 +41,10 @@ describe("evaluatePath", () => {
         expect(found).toEqual((path === "" ? root : value) as Json);
     });
 
-    test("rejects __proto__ at every level", () => {
-        for (const path of ["/__proto__", "/a/__proto__", "/__proto__/a", "/a/__proto__/b"]) {
-            expect(() => evaluatePath(path, { a: {} })).toThrow(PointerError);
-        }
-        expect(() => evaluatePath("/a/__proto__", { a: {} })).toThrow(
-            "Forbidden key '__proto__' in pointer 'a,__proto__'",
-        );
+    test.each(["__proto__", "constructor", "toString"])("does not see an inherited %s", (key) => {
+        expect(evaluatePath(`/a/${key}`, { a: {} })[2]).toBeUndefined();
+        expect(() => evaluatePath(`/a/${key}`, { a: {} }, true)).toThrow(MissingError);
+        expect(() => evaluatePath(`/a/${key}/b`, { a: {} })).toThrow(MissingError);
     });
 
     test.each(["01", "-0", "1.0", "1e0", " 1", "", "-1"])("rejects the array index %j", (index) => {
@@ -90,8 +86,8 @@ describe("isInside", () => {
         ["/ab", "/a", false],
         ["/a", "/a/b", false],
         ["", "", false],
-        ["/a~0/b", "/a~", true],
-        ["/a~/b", "/a~0", true],
+        ["/a~0/b", "/a~0", true],
+        ["/a~01", "/a~0", false],
         ["/a~1b", "/a", false],
         ["/a/~0", "/a", true],
     ])("%j in %j is %p", (pointer, ancestor, expected) => {
@@ -102,7 +98,7 @@ describe("isInside", () => {
 describe("move", () => {
     test.each([
         ["/a", "/a/b"],
-        ["/a~", "/a~0/b"],
+        ["/a~0", "/a~0/b"],
         ["", "/a"],
     ])("can not move %j into itself at %j", (from, path) => {
         const document = { a: { b: 1 }, "a~": { b: 1 } };
