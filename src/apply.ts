@@ -3,9 +3,17 @@ import { deepClone } from "./deepClone";
 import { deepEquals } from "./deepEquals";
 import { InvalidOperationError, MissingError, TestError } from "./error";
 import { type Maxi, maximize, maximizeOp, type Patch } from "./patch";
-import { checkPointer, decodePointer, decodeSegment, depth, evaluatePath, isInside, type OpenLists } from "./pointer";
+import {
+    checkPointer,
+    decodePointer,
+    depth,
+    evaluatePath,
+    isInside,
+    type OpenLists,
+    tryDecodeSegment,
+} from "./pointer";
 import type { Json, JsonArray, JsonObject, MaybeReadonly } from "./types";
-import { hasOwn, setOwn } from "./utils";
+import { hasInheritedKeys, hasOwn, setOwn } from "./utils";
 
 export interface ApplyOptions {
     /**
@@ -181,7 +189,7 @@ function addAt(path: string, parent: JsonObject | JsonArray, key: string, value:
         if (list === undefined) parent.splice(index, 0, value);
         else list.insert(index, value);
     } else {
-        parent[key] = value;
+        setOwn(parent, key, value);
         const positions = run?.positions.get(parent);
         if (positions !== undefined && !positions.byKey.has(key)) positions.byKey.set(key, ++positions.last);
     }
@@ -314,8 +322,7 @@ function replace(
 
     const [parent, key] = evaluatePath(path, target, true, run?.lists);
 
-    if (key === undefined || (Array.isArray(parent) && path.endsWith("/-")))
-        throw new MissingError(decodePointer(path));
+    if (key === undefined) throw new MissingError(decodePointer(path));
 
     replaceAt(parent, key, value, run);
     return target;
@@ -368,7 +375,7 @@ function collectRun(
 }
 
 function finishRun({ renames, keys, values }: Run, parent: JsonObject): void {
-    for (let i = 0, l = keys.length; i < l; i++) parent[keys[i]] = values[i];
+    for (let i = 0, l = keys.length; i < l; i++) setOwn(parent, keys[i], values[i]);
     keys.length = 0;
     values.length = 0;
     renames?.clear();
@@ -400,7 +407,7 @@ function renameInPlace(object: JsonObject, from: string, to: string, positions: 
     byKey.set(to, position);
     const value = object[from];
     delete object[from];
-    object[to] = value;
+    setOwn(object, to, value);
 }
 
 function sortKeys(object: JsonObject, run: Run): void {
@@ -429,8 +436,7 @@ function settle(value: Json | undefined, run: Run | undefined): void {
 
 function siblingKey(pointer: string, prefix: string): string | undefined {
     if (pointer.lastIndexOf("/") !== prefix.length - 1 || !pointer.startsWith(prefix)) return undefined;
-    const key = decodeSegment(pointer.slice(prefix.length));
-    return key === "__proto__" ? undefined : key;
+    return tryDecodeSegment(pointer.slice(prefix.length));
 }
 
 function move(
@@ -471,7 +477,9 @@ function move(
             const others = run?.renames?.size ? run.renames : undefined;
             const renamed: JsonObject = {};
             let keysCopied = 0;
+            const isFiltered = hasInheritedKeys();
             for (const key in fromParent) {
+                if (isFiltered && !hasOwn(fromParent, key)) continue;
                 keysCopied++;
                 setOwn(renamed, key === fromKey ? toKey : (others?.get(key) ?? key), fromParent[key]);
             }
@@ -531,7 +539,7 @@ function move(
 
     if (run !== undefined && fromParent === toParent && !hasOwn(toParent, toKey)) {
         collectRun(run, fromParent, fromKey, toKey, to, patch, index);
-        fromParent[toKey] = fromValue;
+        setOwn(fromParent, toKey, fromValue);
         finishRun(run, fromParent);
         return target;
     }

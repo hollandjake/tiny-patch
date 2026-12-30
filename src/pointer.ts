@@ -5,6 +5,8 @@ import { hasOwn } from "./utils";
 
 const TILDE = 126;
 const SLASH = 47;
+const DIGIT_0 = 48;
+const DIGIT_1 = 49;
 
 export function checkPointer(ptr: string): void {
     if (ptr !== "" && ptr.charCodeAt(0) !== SLASH) {
@@ -26,11 +28,22 @@ export function decodePointer(ptr: string): string[] {
     return tokens;
 }
 
-export function decodeSegment(str: string) {
-    if (str.indexOf("~") !== -1) {
-        return str.replace(/~1/g, "/").replace(/~0/g, "~");
+export function decodeSegment(str: string): string {
+    const decoded = tryDecodeSegment(str);
+    if (decoded === undefined) throw new PointerError(`Invalid key '${str}', '~' must be followed by '0' or '1'`);
+    return decoded;
+}
+
+export function tryDecodeSegment(str: string): string | undefined {
+    let out = "";
+    let start = 0;
+    for (let i = str.indexOf("~"); i !== -1; i = str.indexOf("~", i + 1)) {
+        const next = str.charCodeAt(i + 1);
+        if (next !== DIGIT_0 && next !== DIGIT_1) return undefined;
+        out += str.slice(start, i) + (next === DIGIT_0 ? "~" : "/");
+        start = i + 2;
     }
-    return str;
+    return start === 0 ? str : out + str.slice(start);
 }
 
 export function encodePointer(tokens: string[]) {
@@ -43,18 +56,22 @@ export function encodePointer(tokens: string[]) {
 
 export function encodeSegment(str: string) {
     const len = str.length;
-    let hasTilde = false;
-    let hasSlash = false;
-    for (let i = 0; i < len; i++) {
+    let i = 0;
+    for (; i < len; i++) {
         const c = str.charCodeAt(i);
-        if (c === TILDE) hasTilde = true;
-        else if (c === SLASH) hasSlash = true;
+        if (c === TILDE || c === SLASH) break;
     }
-    if (!hasTilde && !hasSlash) return str;
+    if (i === len) return str;
 
-    if (hasTilde) str = str.replace(/~/g, "~0");
-    if (hasSlash) str = str.replace(/\//g, "~1");
-    return str;
+    let out = "";
+    let start = 0;
+    for (; i < len; i++) {
+        const c = str.charCodeAt(i);
+        if (c !== TILDE && c !== SLASH) continue;
+        out += str.slice(start, i) + (c === TILDE ? "~0" : "~1");
+        start = i + 1;
+    }
+    return out + str.slice(start);
 }
 
 export function depth(ptr: string): number {
@@ -64,11 +81,7 @@ export function depth(ptr: string): number {
 }
 
 export function isInside(ptr: string, ancestor: string): boolean {
-    if (ptr.charCodeAt(ancestor.length) === SLASH && ptr.startsWith(ancestor)) return true;
-    if (ancestor.indexOf("~") === -1) return false;
-    const tokens = decodePointer(ptr);
-    const ancestors = decodePointer(ancestor);
-    return ancestors.length < tokens.length && ancestors.every((token, i) => token === tokens[i]);
+    return ptr.charCodeAt(ancestor.length) === SLASH && ptr.startsWith(ancestor);
 }
 
 export type OpenLists = Map<JsonArray, BlockList>;
@@ -115,25 +128,22 @@ export function evaluatePath(
         if (Array.isArray(parent)) {
             const list = lists === undefined || lists.size === 0 ? undefined : lists.get(parent);
             const length = list === undefined ? parent.length : list.length;
-            const arrayKey = key === "-" ? length - (existCheck ? 1 : 0) : Number(key);
+            const arrayKey = key === "-" ? length : Number(key);
             if (key === "-") {
                 key = String(arrayKey);
-            } else {
-                if (!(arrayKey >= 0) || arrayKey % 1 !== 0 || String(arrayKey) !== key) {
-                    if (lists !== undefined) {
-                        for (const open of lists.values()) open.close();
-                        lists.clear();
-                    }
-                    throw new PointerError(`Invalid key '${key}' for ${toText(parent)}`);
+            } else if (!(arrayKey >= 0) || arrayKey % 1 !== 0 || String(arrayKey) !== key) {
+                if (lists !== undefined) {
+                    for (const open of lists.values()) open.close();
+                    lists.clear();
                 }
-                if (existCheck && arrayKey >= length) throw new MissingError(decodePointer(path));
+                throw new PointerError(`Invalid key '${key}' for ${toText(parent)}`);
             }
+            if (existCheck && arrayKey >= length) throw new MissingError(decodePointer(path));
             value = list === undefined ? parent[arrayKey] : list.get(arrayKey);
         } else {
-            if (key === "__proto__")
-                throw new PointerError(`Forbidden key '__proto__' in pointer '${decodePointer(path)}'`);
-            if (existCheck && !hasOwn(parent, key)) throw new MissingError(decodePointer(path));
-            value = parent[key];
+            const exists = hasOwn(parent, key);
+            if (existCheck && !exists) throw new MissingError(decodePointer(path));
+            value = exists ? parent[key] : undefined;
         }
     }
 

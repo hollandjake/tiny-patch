@@ -1,4 +1,5 @@
 import type { Json, JsonArray, JsonObject } from "./types";
+import { hasInheritedKeys } from "./utils";
 
 const NULL_TAG = 1;
 const FALSE_TAG = 2;
@@ -48,6 +49,8 @@ function hashPrimitive(h: number, val: Json): number {
  * Hashes a JSON value by its content. Equal values always hash the same, whatever the order of their object keys.
  */
 export function hash(val: unknown): number {
+    const isContainer = typeof val === "object" && val !== null;
+    if (isContainer && hasInheritedKeys()) return hashIterative(val as JsonArray | JsonObject, 5381) >>> 0;
     return hashRecursive(val as Json, 5381) >>> 0;
 }
 

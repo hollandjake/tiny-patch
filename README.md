@@ -159,13 +159,16 @@ A value of `undefined` is a special root case in which a delete operation has ta
 
 If any of the operations fail, an error is thrown with details as to what happened.
 
-To prevent prototype pollution, a pointer containing the key `__proto__` throws an error.
+Pointers follow RFC 6901: on an array, `-` is the position after the last element, so only `add` and the target of `move` and `copy` accept it, and `~` must be followed by `0` or `1`.
+
+Every key is ordinary data, including `__proto__` and `constructor`. Pointers only find keys of the document itself, never inherited ones, so a patch can't cause prototype pollution.
 
 ## Untrusted input
 
-Documents and patches can be of any depth, and `diff` and `apply` do not limit their size. Two things to know when they come from someone you do not trust:
+Documents and patches can be of any depth, and `diff` and `apply` do not limit their size. Three things to know when they come from someone you do not trust:
 
 - **A small patch can create a very large document.** JSON Patch allows `copy` to copy any value, so each `copy` can double the document: 20 of them, in 831 bytes, create a million objects. Limit the number of `copy` operations you accept, or run `apply` where running out of memory does no harm.
+- **The result can have a key called `__proto__`,** as with `JSON.parse`. It is harmless there, but code that copies keys with `target[key] = value`, such as a simple deep merge, would change a prototype with it.
 - **`opts.hash` can be called for every level of nested arrays.** If it reads the whole value, the time grows with depth times size. Read only what identifies a value, such as its `id`. The default hash does not have this problem.
 
 ## Homepage

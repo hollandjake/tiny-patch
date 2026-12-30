@@ -30,9 +30,15 @@ describe("decodeSegment", () => {
         ["~1", "/"],
         ["~01", "~1"],
         ["~1~0", "/~"],
+        ["a~1b~0c", "a/b~c"],
         ["no escapes here", "no escapes here"],
     ] as [str: string, expected: string][])("decodes %j to %j", (str, expected) => {
         expect(decodeSegment(str)).toBe(expected);
+    });
+
+    test.each(["~", "~2", "a~b", "~~1", "~0~", "~1~a"])("rejects the escape in %j", (str) => {
+        expect(() => decodeSegment(str)).toThrow(PointerError);
+        expect(() => decodePointer(`/a/${str}/b`)).toThrow(PointerError);
     });
 });
 
@@ -100,9 +106,11 @@ describe("evaluatePath", () => {
             expect(evaluatePath("/a/-", root)).toEqual<unknown>([root.a, "3", undefined]);
         });
 
-        test("resolves to the last element when existCheck is set", () => {
-            const root = { a: [10, 20, 30] };
-            expect(evaluatePath("/a/-", root, true)).toEqual([root.a, "2", 30]);
+        test("is missing when existCheck is set, also in the middle of a path", () => {
+            const root = { a: [10, 20, { b: 1 }] };
+            expect(() => evaluatePath("/a/-", root, true)).toThrow(MissingError);
+            expect(() => evaluatePath("/a/-/b", root, true)).toThrow(MissingError);
+            expect(() => evaluatePath("/a/-/b", root)).toThrow(MissingError);
         });
 
         test("is an ordinary key of an object", () => {

@@ -10,6 +10,7 @@
         "@types/bun": "^1.5.0",
         "@types/node": "^26.1.1",
         "fast-check": "^5.0.1",
+        "json-patch-test-suite": "github:json-patch/json-patch-tests#2a928f9044aad35c74e2788d498bcf2c6b91adea",
         "rfc6902": "^6.0.0",
         "tinybench": "^6.2.6",
         "tsdown": "^0.22.14",
@@ -229,6 +230,8 @@
     "https-proxy-agent": ["https-proxy-agent@5.0.2", "", { "dependencies": { "agent-base": "6", "debug": "4" } }, "sha512-yAXyNsx9X87q1Namyg9a9LYZNUMd6M9wFD5irvg3Too5ISu8s9Is0RUcp862tYBiHme4Pga6hcpkI9AFUxIGyg=="],
 
     "import-without-cache": ["import-without-cache@0.4.0", "", {}, "sha512-NkJQA7oZ4YHQhd2+H3BoRFKF3d/XNsiKpHZCQEMH9pDX27hQQLsTyOocyRgaIVtf8gHX3Nt3LPkR4e5EdtPAGQ=="],
+
+    "json-patch-test-suite": ["json-patch-test-suite@github:json-patch/json-patch-tests#2a928f9", {}, "json-patch-json-patch-tests-2a928f9", "sha512-U5mahHyd1MUnBoSKSpqQUZu3tEFZJ3QmNay8ZIoymjp1joW4TvGdJLdDZ/EDBbLaISn+0jsyy6uDCtuHD9TZ5A=="],
 
     "math-intrinsics": ["math-intrinsics@1.1.0", "", {}, "sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g=="],
 

@@ -57,7 +57,7 @@ describe("apply with many scattered changes in a long array", () => {
             { op: "copy", from: "", path: "/copy" },
             ...addAndRemove("/list"),
             { op: "move", from: "/list", path: "/moved" },
-            { op: "test", path: "/moved/-", value: LENGTH - 1 },
+            { op: "test", path: `/moved/${LENGTH}`, value: LENGTH - 1 },
             { op: "remove", path: "/moved/0" },
         ] satisfies Maxi.Op[];
 

@@ -5,7 +5,7 @@ import { cachedHash, hash } from "./hash";
 import { type Maxi, type Mini, minify } from "./patch";
 import { encodeSegment } from "./pointer";
 import type { Json, JsonArray, JsonObject, MaybeReadonly } from "./types";
-import { hasOwn } from "./utils";
+import { hasInheritedKeys, hasOwn } from "./utils";
 import { ValueMap } from "./valueMap";
 
 export interface DiffOptions {
@@ -55,7 +55,7 @@ export function diff(
         hash: hashFn,
         cache: undefined,
         differences: undefined,
-        arrayDepth: hashFn === hash ? 0 : undefined,
+        arrayDepth: hashFn === hash && !hasInheritedKeys() ? 0 : undefined,
     };
 
     const unchanged: Unchanged = {

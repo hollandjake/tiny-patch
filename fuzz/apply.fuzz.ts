@@ -87,13 +87,9 @@ fuzz(
     }),
 );
 
-const strictOperation = operation.filter((op) =>
-    [op.path, "from" in op ? op.from : ""].every((path) => !path.split("/").includes("-")),
-);
-
 fuzz(
     "apply rejects what rfc6902 rejects",
-    fc.property(json, strictOperation, (document, op) => {
+    fc.property(json, operation, (document, op) => {
         if (!applyReference(structuredClone(document), op)) expect(() => apply(document, [op])).toThrow();
     }),
 );

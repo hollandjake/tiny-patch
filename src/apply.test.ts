@@ -377,16 +377,10 @@ describe("Extended Spec", () => {
                 ["a missing key", move("/nope", "/y"), MissingError, "Value required at path: 'nope'"],
                 ["an already renamed key", move("/a", "/y"), MissingError, "Value required at path: 'a'"],
                 [
-                    "from __proto__",
+                    "an inherited __proto__",
                     move("/__proto__", "/y"),
-                    PointerError,
-                    "Forbidden key '__proto__' in pointer '__proto__'",
-                ],
-                [
-                    "to __proto__",
-                    move("/b", "/__proto__"),
-                    PointerError,
-                    "Forbidden key '__proto__' in pointer '__proto__'",
+                    MissingError,
+                    "Value required at path: '__proto__'",
                 ],
             ])("still throws part way through for %s", ([, op, errorClass, message]) => {
                 const run = () => apply(base, [move("/c", "/w"), move("/a", "/x"), op], { preserveKeyOrder: true });

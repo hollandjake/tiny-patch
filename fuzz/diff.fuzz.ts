@@ -70,6 +70,38 @@ fuzz(
     fc.property(longListChange, ({ from, to }) => roundTrips(from, to, "default")),
 );
 
+const renameKeys = (value: Json, from: string, to: string): Json => {
+    if (value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map((item) => renameKeys(item, from, to));
+    return Object.fromEntries(
+        Object.entries(value).map(([key, member]) => [key === from ? to : key, renameKeys(member, from, to)]),
+    );
+};
+
+const renamePointer = (pointer: string, from: string, to: string) =>
+    pointer
+        .split("/")
+        .map((key) => (key === from ? to : key))
+        .join("/");
+
+fuzz(
+    "a __proto__ key works like any other key",
+    fc.property(change, fc.boolean(), fc.boolean(), ({ from, patch, to }, preserveKeyOrder, mutate) => {
+        const rename = (value: Json) => renameKeys(value, "id", "__proto__");
+        const renamedPatch = patch.map((op) => ({
+            ...op,
+            path: renamePointer(op.path, "id", "__proto__"),
+            ...("from" in op && { from: renamePointer(op.from, "id", "__proto__") }),
+            ...("value" in op && { value: rename(op.value) }),
+        })) as typeof patch;
+
+        const expected = JSON.stringify(rename(apply(from, patch, { preserveKeyOrder }) as Json));
+        expect(JSON.stringify(apply(rename(from), renamedPatch, { preserveKeyOrder, mutate }))).toBe(expected);
+        const created = apply(rename(from), diff(rename(from), rename(to))) as Json;
+        expect(renameKeys(created, "__proto__", "id")).toEqual(to);
+    }),
+);
+
 const LIST_LENGTH = 20_000;
 const MAX_MILLISECONDS = 3000;
 

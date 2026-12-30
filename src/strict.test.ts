@@ -106,6 +106,10 @@ describe("Array indices", () => {
         ["replace", ["~", "/2", "x"]],
         ["replace with -", ["~", "/-", "x"]],
         ["remove", ["-", "/2"]],
+        ["remove with -", ["-", "/-"]],
+        ["test with -", ["?", "/-", 2]],
+        ["copy from -", ["^", "/-", "/0"]],
+        ["move from -", [">", "/-", "/0"]],
         ["copy", ["^", "/0", "/3"]],
         ["move", [">", "/0", "/2"]],
     ] as [string, Op][])("out-of-bounds %s is rejected", ([, op]) => {
@@ -117,7 +121,6 @@ describe("Array indices", () => {
         ["add with -", ["+", "/-", "x"], [1, 2, "x"]],
         ["add at the start", ["+", "/0", "x"], ["x", 1, 2]],
         ["replace the last element", ["~", "/1", "x"], [1, "x"]],
-        ["remove with -", ["-", "/-"], [1]],
         ["move to the end", [">", "/0", "/1"], [2, 1]],
         ["move with -", [">", "/0", "/-"], [2, 1]],
     ] as [string, Op, Json][])("%s still works", ([, op, expected]) => {
@@ -130,6 +133,40 @@ describe("Array indices", () => {
             ["+", "/-1", "b"],
         ];
         expect(apply({}, patch)).toEqual({ "01": "a", "-1": "b" });
+    });
+});
+
+describe("Invalid escapes", () => {
+    const document = { a: 1, b: 2, "~2": 3, "~": 4 };
+
+    test.for(["/~2", "/~", "/a~", "/~2/a"])("%j is rejected by every operation", (path) => {
+        for (const op of [
+            ["+", path, 1],
+            ["~", path, 1],
+            ["-", path],
+            ["?", path, 3],
+            ["^", path, "/c"],
+            [">", path, "/c"],
+            ["^", "/a", path],
+            [">", "/a", path],
+        ] as Op[]) {
+            const target = structuredClone(document);
+            expect(() => apply(target, [op], { mutate: true })).toThrow(PointerError);
+            expect(target).toEqual(document);
+        }
+    });
+
+    test.for([false, true])("one after other renames keeps their values (preserveKeyOrder: %p)", (preserveKeyOrder) => {
+        for (const invalid of [
+            [">", "/~2", "/z"],
+            [">", "/~02", "/~2"],
+            ["+", "/~2", 1],
+        ] as Op[]) {
+            const target = structuredClone(document);
+            const patch: Op[] = [...Array(40).fill(["?", "/a", 1]), [">", "/a", "/x"], [">", "/b", "/y"], invalid];
+            expect(() => apply(target, patch, { mutate: true, preserveKeyOrder })).toThrow(PointerError);
+            expect(target).toEqual({ x: 1, y: 2, "~2": 3, "~": 4 } as unknown as typeof target);
+        }
     });
 });
 
