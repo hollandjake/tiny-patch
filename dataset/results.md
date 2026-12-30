@@ -18,13 +18,13 @@ Documented below is the performance of the different available algorithms agains
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 3756 | 39.562μs | 31.138μs |
-| tiny-patch | 6705 | 38.963μs | 32.081μs |
-| JDR | 6705 | 283.781μs | 156.166μs |
-| Fast-JSON-Patch | 6705 | 46.92μs | 36.286μs |
-| rfc6902 | 6705 | 24145.12μs | 13073.546μs |
-| jiff | 10167 | 193.936μs | 135.284μs |
-| JSON8 patch | 15511 | 1.295μs | 1.683μs |
+| tiny-patch (minified) | 3756 | 32.239μs | 23.912μs |
+| tiny-patch | 6705 | 32.029μs | 25.079μs |
+| JDR | 6705 | 212.329μs | 122.917μs |
+| Fast-JSON-Patch | 6705 | 36.31μs | 26.172μs |
+| rfc6902 | 6705 | 17058.415μs | 9613.942μs |
+| jiff | 10167 | 150.54μs | 103.507μs |
+| JSON8 patch | 15511 | 1.132μs | 1.378μs |
 
 #### Applying the patches
 Every library applies the patches that tiny-patch created. Libraries that copy the document leave the input as it was,
@@ -32,15 +32,15 @@ the others change it.
 
 | Library | Input document | Apply-time Avg (Node) | Apply-time Avg (Bun) |
 | ------- | -------------- | ------------------ | ------------------ |
-| tiny-patch (mutate, reusePatchValues) | changed | 25.232μs | 19.521μs |
-| tiny-patch (mutate) | changed | 25.531μs | 21.428μs |
-| jiff (patchInPlace) | changed | 35.332μs | 36.901μs |
-| Fast-JSON-Patch (mutateDocument) | changed | 39.132μs | 24.846μs |
-| tiny-patch | copied | 39.557μs | 31.484μs |
-| jiff | copied | 55.719μs | 51.15μs |
-| rfc6902 | changed | 81.109μs | 50.427μs |
-| Fast-JSON-Patch | copied | 142.116μs | 62.569μs |
-| JSON8 patch | changed | 355.697μs | 106.882μs |
+| tiny-patch (mutate) | changed | 14.848μs | 14.416μs |
+| tiny-patch (mutate, reusePatchValues) | changed | 14.858μs | 13.037μs |
+| jiff (patchInPlace) | changed | 19.045μs | 26.121μs |
+| Fast-JSON-Patch (mutateDocument) | changed | 22.989μs | 17.899μs |
+| tiny-patch | copied | 26.823μs | 23.133μs |
+| jiff | copied | 34.9μs | 38.787μs |
+| rfc6902 | changed | 53.527μs | 34.576μs |
+| Fast-JSON-Patch | copied | 102.218μs | 46.73μs |
+| JSON8 patch | changed | 262.567μs | 84.733μs |
 
 ### Stackoverflow
 
@@ -51,13 +51,13 @@ the others change it.
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 2042 | 48.814μs | 38.731μs |
-| tiny-patch | 2262 | 51.176μs | 40.988μs |
-| rfc6902 | 2262 | 8850.047μs | 5096.401μs |
-| JDR | 2297 | 207.033μs | 96.705μs |
-| jiff | 2349 | 134.633μs | 96.421μs |
-| JSON8 patch | 11749 | 3.299μs | 2.778μs |
-| Fast-JSON-Patch | 23622 | 41.592μs | 40.679μs |
+| tiny-patch (minified) | 2042 | 36.985μs | 28.606μs |
+| tiny-patch | 2262 | 39.169μs | 32.459μs |
+| rfc6902 | 2262 | 6326.916μs | 3986.311μs |
+| JDR | 2297 | 158.833μs | 75.092μs |
+| jiff | 2349 | 103.758μs | 81.543μs |
+| JSON8 patch | 11749 | 2.767μs | 3.018μs |
+| Fast-JSON-Patch | 23622 | 29.587μs | 26.27μs |
 
 #### Applying the patches
 Every library applies the patches that tiny-patch created. Libraries that copy the document leave the input as it was,
@@ -65,15 +65,15 @@ the others change it.
 
 | Library | Input document | Apply-time Avg (Node) | Apply-time Avg (Bun) |
 | ------- | -------------- | ------------------ | ------------------ |
-| Fast-JSON-Patch (mutateDocument) | changed | 3.074μs | 2.486μs |
-| tiny-patch (mutate, reusePatchValues) | changed | 3.283μs | 2.827μs |
-| tiny-patch (mutate) | changed | 5.001μs | 4.268μs |
-| jiff (patchInPlace) | changed | 6.514μs | 7.866μs |
-| rfc6902 | changed | 9.528μs | 7.062μs |
-| tiny-patch | copied | 13.467μs | 9.51μs |
-| jiff | copied | 18.527μs | 14.053μs |
-| JSON8 patch | changed | 35.263μs | 12.132μs |
-| Fast-JSON-Patch | copied | 68.015μs | 25.647μs |
+| Fast-JSON-Patch (mutateDocument) | changed | 2.02μs | 1.831μs |
+| tiny-patch (mutate, reusePatchValues) | changed | 2.235μs | 2.114μs |
+| tiny-patch (mutate) | changed | 3.405μs | 2.856μs |
+| jiff (patchInPlace) | changed | 4.444μs | 4.453μs |
+| rfc6902 | changed | 6.967μs | 5.645μs |
+| tiny-patch | copied | 10.003μs | 7.674μs |
+| jiff | copied | 14.112μs | 11.997μs |
+| JSON8 patch | changed | 26.96μs | 10.472μs |
+| Fast-JSON-Patch | copied | 49.825μs | 18.369μs |
 
 ### Twitter
 
@@ -84,13 +84,13 @@ the others change it.
 #### Averages
 | Library | Patch Size Avg (bytes) | Diff-time Avg (Node) | Diff-time Avg (Bun) |
 | ------- | ---------------------- | ------------------ | ------------------ |
-| tiny-patch (minified) | 3885 | 317.008μs | 220.088μs |
-| tiny-patch | 4898 | 323.589μs | 215.279μs |
-| rfc6902 | 4900 | 93608.132μs | 54852.241μs |
-| JDR | 21704 | 1578.139μs | 1119.962μs |
-| Fast-JSON-Patch | 37745 | 315.461μs | 256.878μs |
-| jiff | 51080 | 946.345μs | 658.703μs |
-| JSON8 patch | 88479 | 11.42μs | 12.778μs |
+| tiny-patch (minified) | 3885 | 240.478μs | 147.378μs |
+| tiny-patch | 4898 | 255.432μs | 169.313μs |
+| rfc6902 | 4900 | 67857.552μs | 43507.319μs |
+| JDR | 21704 | 1107.557μs | 891.73μs |
+| Fast-JSON-Patch | 37745 | 242.026μs | 207.121μs |
+| jiff | 51080 | 709.078μs | 553.795μs |
+| JSON8 patch | 88479 | 9.388μs | 8.148μs |
 
 #### Applying the patches
 Every library applies the patches that tiny-patch created. Libraries that copy the document leave the input as it was,
@@ -98,15 +98,15 @@ the others change it.
 
 | Library | Input document | Apply-time Avg (Node) | Apply-time Avg (Bun) |
 | ------- | -------------- | ------------------ | ------------------ |
-| tiny-patch (mutate, reusePatchValues) | changed | 16.545μs | 14.9μs |
-| tiny-patch (mutate) | changed | 20.114μs | 36.032μs |
-| Fast-JSON-Patch (mutateDocument) | changed | 21.447μs | 18.603μs |
-| jiff (patchInPlace) | changed | 26.466μs | 24.716μs |
-| rfc6902 | changed | 44.94μs | 35.867μs |
-| tiny-patch | copied | 149.95μs | 95.132μs |
-| JSON8 patch | changed | 185.608μs | 63.513μs |
-| jiff | copied | 215.59μs | 146.857μs |
-| Fast-JSON-Patch | copied | 775.114μs | 313.574μs |
+| tiny-patch (mutate, reusePatchValues) | changed | 11.532μs | 12.4μs |
+| Fast-JSON-Patch (mutateDocument) | changed | 13.989μs | 13.79μs |
+| tiny-patch (mutate) | changed | 15.232μs | 14.244μs |
+| jiff (patchInPlace) | changed | 19.464μs | 32.751μs |
+| rfc6902 | changed | 32.694μs | 27.717μs |
+| JSON8 patch | changed | 137.011μs | 52.464μs |
+| tiny-patch | copied | 149.425μs | 86.117μs |
+| jiff | copied | 173.571μs | 108.593μs |
+| Fast-JSON-Patch | copied | 587.984μs | 249.398μs |
 
 ## The benchmarks of Fast-JSON-Patch
 
@@ -122,42 +122,41 @@ median per call, and the fastest is bold.
 
 | Benchmark | Fast-JSON-Patch | tiny-patch | tiny-patch (mutate) | tiny-patch (mutate, reusePatchValues) |
 | --- | ---: | ---: | ---: | ---: |
-| add operation | **113 ns** | 321 ns | 191 ns | 166 ns |
-| remove operation | **345 ns** | 663 ns | 435 ns | 435 ns |
-| replace operation | **128 ns** | 346 ns | 202 ns | 164 ns |
-| move operation | 709 ns | 790 ns | **553 ns** | 555 ns |
-| copy operation | 1120 ns | 763 ns | 570 ns | **568 ns** |
-| test operation | **190 ns** | 390 ns | 231 ns | 227 ns |
+| add operation | **79 ns** | 221 ns | 129 ns | 111 ns |
+| remove operation | **254 ns** | 497 ns | 295 ns | 293 ns |
+| replace operation | **83 ns** | 208 ns | 118 ns | 103 ns |
+| move operation | 448 ns | 505 ns | 343 ns | **339 ns** |
+| copy operation | 769 ns | 498 ns | 359 ns | **353 ns** |
+| test operation | **110 ns** | 245 ns | 132 ns | 132 ns |
 
 | Benchmark | Fast-JSON-Patch | tiny-patch |
 | --- | ---: | ---: |
-| generate operation | 2629 ns | **2288 ns** |
-| generate operation and re-apply | 4126 ns | **3286 ns** |
-| compare operation | 1223 ns | **793 ns** |
-| compare operation same but deep objects | 21 ns | **17 ns** |
+| generate operation | **1803 ns** | 2832 ns |
+| generate operation and re-apply | **2749 ns** | 3567 ns |
+| compare operation | 920 ns | **883 ns** |
+| compare operation same but deep objects | 16 ns | **15 ns** |
 
 ### Bun
 
 | Benchmark | Fast-JSON-Patch | tiny-patch | tiny-patch (mutate) | tiny-patch (mutate, reusePatchValues) |
 | --- | ---: | ---: | ---: | ---: |
-| add operation | **94 ns** | 279 ns | 202 ns | 123 ns |
-| remove operation | **89 ns** | 274 ns | 125 ns | 129 ns |
-| replace operation | **91 ns** | 287 ns | 207 ns | 121 ns |
-| move operation | 735 ns | 616 ns | **471 ns** | 472 ns |
-| copy operation | 860 ns | 557 ns | 432 ns | **431 ns** |
-| test operation | **138 ns** | 227 ns | 155 ns | 162 ns |
+| add operation | **79 ns** | 227 ns | 150 ns | 104 ns |
+| remove operation | **70 ns** | 181 ns | 99 ns | 98 ns |
+| replace operation | **73 ns** | 218 ns | 148 ns | 103 ns |
+| move operation | 524 ns | 400 ns | **306 ns** | 312 ns |
+| copy operation | 630 ns | 381 ns | **283 ns** | 292 ns |
+| test operation | **113 ns** | 183 ns | 127 ns | 128 ns |
 
 | Benchmark | Fast-JSON-Patch | tiny-patch |
 | --- | ---: | ---: |
-| generate operation | 2194 ns | **1663 ns** |
-| generate operation and re-apply | 3308 ns | **2355 ns** |
-| compare operation | 639 ns | **439 ns** |
-| compare operation same but deep objects | 23 ns | **18 ns** |
+| generate operation | 1548 ns | **1340 ns** |
+| generate operation and re-apply | 2315 ns | **1867 ns** |
+| compare operation | **471 ns** | 835 ns |
+| compare operation same but deep objects | 18 ns | **16 ns** |
 
 ## Hardware
 - Manufacturer: AMD
-- Brand: EPYC 7763 64-Core Processor
-- Speed: 2.45GHz
+- Brand: EPYC 9V74 80-Core Processor
 
 ## Runtimes
 - Node: 24.24.0

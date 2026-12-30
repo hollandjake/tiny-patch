@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.1.1](https://github.com/hollandjake/tiny-patch/compare/v2.1.0...v2.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* give PointerError its own name ([c0b61a9](https://github.com/hollandjake/tiny-patch/commit/c0b61a97c0cb6f7161f721f691cc4a8b43358d7d))
+* tell custom hashes apart beyond 32 bits ([c0b61a9](https://github.com/hollandjake/tiny-patch/commit/c0b61a97c0cb6f7161f721f691cc4a8b43358d7d))
+
+
+### Performance Improvements
+
+* apply patches that remove and add keys in turn faster on Bun ([c0b61a9](https://github.com/hollandjake/tiny-patch/commit/c0b61a97c0cb6f7161f721f691cc4a8b43358d7d))
+* clone lists of objects faster on Bun ([c0b61a9](https://github.com/hollandjake/tiny-patch/commit/c0b61a97c0cb6f7161f721f691cc4a8b43358d7d))
+* move renamed objects, and remove or document unexplained code ([c0b61a9](https://github.com/hollandjake/tiny-patch/commit/c0b61a97c0cb6f7161f721f691cc4a8b43358d7d))
+
 ## [2.1.0](https://github.com/hollandjake/tiny-patch/compare/v2.0.5...v2.1.0) (2026-12-30)
 
 
