@@ -81,6 +81,15 @@ bench.add("replace root, 1000 rows", () => {
     apply(rows, [{ op: "replace", path: "", value: {} }]);
 });
 
+let version = 0;
+bench.add("replace one value, 1000 rows", () => {
+    apply(rows, [{ op: "replace", path: "/rows/500/name", value: `user ${version++}` }]);
+});
+const mutableRows = structuredClone(rows);
+bench.add("replace one value, 1000 rows, mutating", () => {
+    apply(mutableRows, [{ op: "replace", path: "/rows/500/name", value: `user ${version++}` }], { mutate: true });
+});
+
 for (const count of [5, 100]) {
     const target = Object.fromEntries(Array.from({ length: count }, (_, i) => [`key${i}`, i]));
     const patch = Object.keys(target).map((key): Maxi.Op => ({ op: "move", from: `/${key}`, path: `/new_${key}` }));

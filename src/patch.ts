@@ -77,7 +77,10 @@ export function minifyOp(op: Op): Mini.Op {
 
 export function maximize(patch: Patch): Maxi.Patch {
     if (!Array.isArray(patch)) throw new InvalidPatchError(patch);
-    return patch.map(maximizeOp);
+    const numPatches = patch.length;
+    const maxiPatch: Maxi.Patch = new Array(numPatches);
+    for (let i = 0; i < numPatches; i++) maxiPatch[i] = maximizeOp(patch[i]);
+    return maxiPatch;
 }
 
 export function maximizeOp(op: Op): Maxi.Op {

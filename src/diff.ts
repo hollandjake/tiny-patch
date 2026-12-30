@@ -1,6 +1,6 @@
 import { deepClone } from "./deepClone";
 import { deepEquals, deepEqualsOnce } from "./deepEquals";
-import type { HashContext, HashFn } from "./hash";
+import type { HashFn, LazyHashContext } from "./hash";
 import { cachedHash, hash } from "./hash";
 import { type Maxi, type Mini, minify } from "./patch";
 import { encodeSegment } from "./pointer";
@@ -48,20 +48,21 @@ export function diff(
     newJson: MaybeReadonly<Json | undefined>,
     options?: DiffOptions,
 ): Maxi.Patch | Mini.Patch {
+    if (oldJson === newJson) return [];
+
     const hashFn = options?.hash ?? hash;
-    const hashCtx: HashContext = {
+    const hashCtx: LazyHashContext = {
         hash: hashFn,
-        cache: new WeakMap(),
+        cache: undefined,
         differences: undefined,
         arrayDepth: hashFn === hash ? 0 : undefined,
     };
 
     const unchanged: Unchanged = {
-        paths: [],
-        hashes: [],
-        values: [],
-        roots: [oldJson, newJson],
-        arrays: [],
+        gathered: undefined,
+        oldRoot: oldJson,
+        newRoot: newJson,
+        arrays: undefined,
         lookups: 0,
         firstByHash: undefined,
         indexed: 0,
@@ -106,7 +107,7 @@ const UNCHANGED_SCAN_LOOKUPS = 64;
 type UnchangedMatch = { path: string; value: MaybeReadonly<Json> };
 
 function findUnchanged(unchanged: Unchanged, hashValue: number): UnchangedMatch | undefined {
-    const hashes = unchanged.hashes;
+    const { paths, hashes, values } = unchanged.gathered as UnchangedList;
     let i: number | undefined;
 
     if (unchanged.lookups < UNCHANGED_SCAN_LOOKUPS) {
@@ -123,34 +124,37 @@ function findUnchanged(unchanged: Unchanged, hashValue: number): UnchangedMatch 
     }
 
     if (i === undefined || i === -1) return undefined;
-    return { path: unchanged.paths[i] as string, value: unchanged.values[i] as MaybeReadonly<Json> };
+    return { path: paths[i], value: values[i] };
 }
 
-function recordUnchangedArrays(unchanged: Unchanged, hashCtx: HashContext): void {
-    if (unchanged.arrays.length === 0) return;
+function recordArray(unchanged: Unchanged, path: string, values: MaybeReadonly<JsonArray>, changed: number[]): void {
+    const array = { path, values, changed };
+    if (unchanged.arrays === undefined) unchanged.arrays = [array];
+    else unchanged.arrays.push(array);
+}
+
+function recordUnchangedArrays(unchanged: Unchanged, gathered: UnchangedList, hashCtx: LazyHashContext): void {
+    if (unchanged.arrays === undefined) return;
 
     for (const { path, values, changed } of unchanged.arrays) {
         let next = 0;
         for (let i = 0, l = values.length; i < l; i++) {
             if (i === changed[next]) next++;
-            else recordUnchanged(unchanged, cachedHash(values[i], hashCtx), `${path}/${i}`, values[i]);
+            else recordUnchanged(gathered, cachedHash(values[i], hashCtx), `${path}/${i}`, values[i]);
         }
     }
-    unchanged.arrays = [];
+    unchanged.arrays = undefined;
 }
 
-function gatherUnchanged(unchanged: Unchanged, hashCtx: HashContext): void {
-    if (unchanged.roots === undefined) return;
+function gatherUnchanged(unchanged: Unchanged, hashCtx: LazyHashContext): UnchangedList {
+    if (unchanged.gathered !== undefined) return unchanged.gathered;
 
     const gathered: UnchangedList = { paths: [], hashes: [], values: [] };
-    generateUnchanged(unchanged.roots[0], unchanged.roots[1], gathered, "", hashCtx);
+    const { oldRoot, newRoot } = unchanged;
+    if (isObject(oldRoot) && isObject(newRoot)) generateUnchangedMembers(oldRoot, newRoot, gathered, "", hashCtx);
 
-    const { paths, hashes, values } = unchanged;
-    for (let i = 0, l = paths.length; i < l; i++) recordUnchanged(gathered, hashes[i], paths[i], values[i]);
-    unchanged.paths = gathered.paths;
-    unchanged.hashes = gathered.hashes;
-    unchanged.values = gathered.values;
-    unchanged.roots = undefined;
+    unchanged.gathered = gathered;
+    return gathered;
 }
 
 function generateUnchanged(
@@ -158,20 +162,30 @@ function generateUnchanged(
     newJson: MaybeReadonly<Json | undefined>,
     unchanged: UnchangedList,
     path: string,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): void {
     if (deepEqualsOnce(oldJson, newJson, hashCtx)) {
         recordUnchanged(unchanged, cachedHash(newJson, hashCtx), path, newJson as MaybeReadonly<Json>);
-        return;
+    } else if (isObject(oldJson) && isObject(newJson)) {
+        hashCtx.differences ??= new Map();
+        generateUnchangedMembers(oldJson, newJson, unchanged, path, hashCtx);
     }
+}
 
-    if (!isObject(oldJson) || !isObject(newJson)) return;
+function generateUnchangedMembers(
+    oldJson: MaybeReadonly<JsonObject>,
+    newJson: MaybeReadonly<JsonObject>,
+    unchanged: UnchangedList,
+    path: string,
+    hashCtx: LazyHashContext,
+): void {
     try {
-        if (path !== "") hashCtx.differences ??= new Map();
         for (const key of Object.keys(oldJson)) {
-            if (hasOwn(newJson, key)) {
-                generateUnchanged(oldJson[key], newJson[key], unchanged, `${path}/${encodeSegment(key)}`, hashCtx);
-            }
+            if (!hasOwn(newJson, key)) continue;
+            const oldValue = oldJson[key];
+            const newValue = newJson[key];
+            if (oldValue !== newValue && (typeof oldValue !== "object" || typeof newValue !== "object")) continue;
+            generateUnchanged(oldValue, newValue, unchanged, `${path}/${encodeSegment(key)}`, hashCtx);
         }
     } catch (e) {
         if (!(e instanceof RangeError)) throw e;
@@ -188,7 +202,7 @@ function generateDiff(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): void {
     if (oldJson === newJson) return;
 
@@ -235,7 +249,7 @@ function generateObjectDiff(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): void {
     const oldKeys = Object.keys(oldJson);
     const newKeys = Object.keys(newJson);
@@ -264,10 +278,10 @@ function generateObjectDiff(
 
         const newVal = newJson[newKey];
 
-        gatherUnchanged(unchanged, hashCtx);
-        recordUnchangedArrays(unchanged, hashCtx);
+        const gathered = gatherUnchanged(unchanged, hashCtx);
+        recordUnchangedArrays(unchanged, gathered, hashCtx);
 
-        if (unchanged.hashes.length > 0) {
+        if (gathered.hashes.length > 0) {
             const match = findUnchanged(unchanged, cachedHash(newVal, hashCtx));
             if (match !== undefined && canCopy(match.value, newVal, unchanged, hashCtx)) {
                 const newPath = `${path}/${encodeSegment(newKey)}`;
@@ -449,7 +463,7 @@ function canCopy(
     source: MaybeReadonly<Json>,
     value: MaybeReadonly<Json>,
     unchanged: Unchanged,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): boolean {
     if (deepEqualsOnce(source, value, hashCtx)) return true;
     if (hashCtx.hash === hash || unchanged.editedCopies?.has(source)) return false;
@@ -500,7 +514,7 @@ function generateArrayDiff(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): void {
     if (oldJson.length === 0 && newJson.length === 0) return;
 
@@ -525,7 +539,7 @@ function generateArrayDiff(
 
     if (canAlign && oldEnd === start + 1 && newEnd === start + 1) {
         diffElement(oldJson[start], newJson[start], unchanged, patches, `${path}/${start}`, hashCtx);
-        unchanged.arrays.push({ path, values: newJson, changed: [start] });
+        recordArray(unchanged, path, newJson, [start]);
         return;
     }
 
@@ -543,7 +557,7 @@ function generateArrayDiff(
         else if (op === "add") patches.ops.push({ op, value: deepClone<Json>(newJson[index]), path: elementPath });
         else diffElement(oldJson[source], newJson[index], unchanged, patches, elementPath, hashCtx);
     }
-    unchanged.arrays.push({ path, values: newJson, changed });
+    recordArray(unchanged, path, newJson, changed);
 }
 
 function diffElement(
@@ -552,7 +566,7 @@ function diffElement(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): void {
     if (typeof from !== "object" || from === null || typeof to !== "object" || to === null) {
         patches.ops.push({ op: "replace", value: deepClone<Json>(to), path });
@@ -573,7 +587,7 @@ function findChanges(
     start: number,
     oldEnd: number,
     newEnd: number,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): Change[] {
     const changes: Change[] = [];
     let source = start;
@@ -585,7 +599,12 @@ function findChanges(
         let op: Change["op"] = oldLeft === 0 ? "add" : newLeft === 0 ? "remove" : "replace";
         if (op === "replace") {
             const canShift = replaced <= 2 + index / 4;
-            if ((canShift || oldLeft === newLeft) && deepEqualsOnce(oldJson[source], newJson[index], hashCtx)) {
+            const isKnownDifferent = (source === start && index === start) || (oldLeft === 1 && newLeft === 1);
+            if (
+                !isKnownDifferent &&
+                (canShift || oldLeft === newLeft) &&
+                deepEqualsOnce(oldJson[source], newJson[index], hashCtx)
+            ) {
                 source++;
                 index++;
                 continue;
@@ -624,11 +643,13 @@ function mayMoveOrCopy(
     oldJson: MaybeReadonly<JsonArray>,
     newJson: MaybeReadonly<JsonArray>,
     changes: Change[],
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): boolean {
-    const created = changes.filter(({ op }) => op !== "remove");
-    if (created.length > MAX_PAIRWISE_CHANGES) {
-        if (created.some(({ op }) => op === "add")) return true;
+    let created = 0;
+    for (const { op } of changes) if (op !== "remove") created++;
+    if (created === 0) return false;
+    if (created > MAX_PAIRWISE_CHANGES) {
+        if (changes.some(({ op }) => op === "add")) return true;
         const repeats = findRepeatByKey(oldJson, newJson, changes);
         if (repeats !== undefined) return repeats;
         const seen = new ValueMap<true>();
@@ -639,7 +660,8 @@ function mayMoveOrCopy(
         );
     }
 
-    for (const change of created) {
+    for (const change of changes) {
+        if (change.op === "remove") continue;
         const value = newJson[change.index];
         for (const other of changes)
             if (other !== change && other.op !== "add" && isSameElement(value, oldJson[other.source])) return true;
@@ -709,7 +731,7 @@ function transformArray(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
 ): void {
     if (hashCtx.arrayDepth !== undefined) hashCtx.arrayDepth++;
     const sources = new Int32Array(newJson.length).fill(-1);
@@ -772,7 +794,7 @@ function transformArray(
         patches.ops.push({ op: "remove", path: `${path}/${newJson.length}` });
     }
 
-    unchanged.arrays.push({ path, values: newJson, changed });
+    recordArray(unchanged, path, newJson, changed);
     if (hashCtx.arrayDepth !== undefined) hashCtx.arrayDepth--;
 }
 
@@ -802,7 +824,7 @@ function matchRuns(
 function matchElements(
     oldJson: MaybeReadonly<JsonArray>,
     newJson: MaybeReadonly<JsonArray>,
-    hashCtx: HashContext,
+    hashCtx: LazyHashContext,
     sources: Int32Array,
     targets: Int32Array,
     skipMatched: boolean,
@@ -1004,9 +1026,11 @@ type PendingOp =
 
 type UnchangedList = { paths: string[]; hashes: number[]; values: MaybeReadonly<Json>[] };
 
-type Unchanged = UnchangedList & {
-    roots: [MaybeReadonly<Json | undefined>, MaybeReadonly<Json | undefined>] | undefined;
-    arrays: { path: string; values: MaybeReadonly<JsonArray>; changed: number[] }[];
+type Unchanged = {
+    gathered: UnchangedList | undefined;
+    oldRoot: MaybeReadonly<Json | undefined>;
+    newRoot: MaybeReadonly<Json | undefined>;
+    arrays: { path: string; values: MaybeReadonly<JsonArray>; changed: number[] }[] | undefined;
     lookups: number;
     firstByHash: ValueMap<number> | undefined;
     indexed: number;

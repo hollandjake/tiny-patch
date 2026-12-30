@@ -2,7 +2,8 @@ import type { Json, JsonObject, MaybeReadonly } from "./types";
 import { hasOwn } from "./utils";
 
 export function deepEquals(a: MaybeReadonly<Json | undefined>, b: MaybeReadonly<Json | undefined>): boolean {
-    if (a === undefined || b === undefined) return a === b;
+    if (a === b) return true;
+    if (a === undefined || b === undefined) return false;
     return equalRecursive(a, b, undefined);
 }
 
@@ -13,7 +14,8 @@ export function deepEqualsOnce(
     b: MaybeReadonly<Json | undefined>,
     found: Differences,
 ): boolean {
-    if (a === undefined || b === undefined) return a === b;
+    if (a === b) return true;
+    if (a === undefined || b === undefined) return false;
     if (found.differences !== undefined && found.differences.get(a) === b) return false;
     return equalRecursive(a, b, found);
 }
@@ -28,56 +30,64 @@ function recordDifference(x: unknown, y: unknown, found: Differences | undefined
 
 function equalRecursive(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>, found: Differences | undefined): boolean {
     if (a === b) return true;
+    if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
 
-    const aType = typeof a;
-    if (aType !== typeof b) return false;
+    try {
+        if (Array.isArray(a)) {
+            if (!Array.isArray(b) || a.length !== b.length) return false;
 
-    switch (aType) {
-        case "object": {
-            if (a === null || b === null) return false;
-
-            try {
-                if (Array.isArray(a)) {
-                    if (!Array.isArray(b) || a.length !== b.length) return false;
-
-                    for (let i = 0, l = a.length; i < l; i++) {
-                        const x = a[i];
-                        const y = b[i];
-                        if (x !== y && (typeof x !== "object" || !equalRecursive(x, y, found)))
-                            return recordDifference(x, y, found, true);
-                    }
-
-                    return true;
-                }
-
-                if (Array.isArray(b)) return false;
-
-                const aObject = a as MaybeReadonly<JsonObject>;
-                const bObject = b as MaybeReadonly<JsonObject>;
-                const aKeys = Object.keys(aObject);
-                const bKeys = Object.keys(bObject);
-                if (aKeys.length !== bKeys.length) return false;
-
-                let isSameOrder = true;
-                for (let i = 0, l = bKeys.length; i < l; i++) {
-                    const key = bKeys[i];
-                    isSameOrder = isSameOrder && key === aKeys[i];
-                    if (!isSameOrder && !hasOwn(aObject, key)) return false;
-                    const x = aObject[key];
-                    const y = bObject[key];
-                    if (x !== y && (typeof x !== "object" || !equalRecursive(x, y, found)))
-                        return recordDifference(x, y, found, false);
-                }
-
-                return true;
-            } catch (e) {
-                if (e instanceof RangeError) return equalIterative(a, b);
-                throw e;
+            for (let i = 0, l = a.length; i < l; i++) {
+                const x = a[i];
+                const y = b[i];
+                if (x !== y && (typeof x !== "object" || !equalRecursive(x, y, found)))
+                    return recordDifference(x, y, found, true);
             }
+
+            return true;
         }
-        default:
-            return false;
+
+        if (Array.isArray(b)) return false;
+        return equalMembers(a as MaybeReadonly<JsonObject>, b as MaybeReadonly<JsonObject>, found);
+    } catch (e) {
+        if (e instanceof RangeError) return equalIterative(a, b);
+        throw e;
     }
+}
+
+const FOR_IN_MAX_KEYS = 128;
+
+function equalMembers(
+    a: MaybeReadonly<JsonObject>,
+    b: MaybeReadonly<JsonObject>,
+    found: Differences | undefined,
+): boolean {
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    const numKeys = bKeys.length;
+    if (aKeys.length !== numKeys) return false;
+
+    let i = 0;
+    if (numKeys <= FOR_IN_MAX_KEYS) {
+        for (const key in b) {
+            if (key !== aKeys[i]) break;
+            i++;
+            const x = a[key];
+            const y = b[key];
+            if (x !== y && (typeof x !== "object" || !equalRecursive(x, y, found)))
+                return recordDifference(x, y, found, false);
+        }
+    }
+
+    for (; i < numKeys; i++) {
+        const key = bKeys[i];
+        if (key !== aKeys[i] && !hasOwn(a, key)) return false;
+        const x = a[key];
+        const y = b[key];
+        if (x !== y && (typeof x !== "object" || !equalRecursive(x, y, found)))
+            return recordDifference(x, y, found, false);
+    }
+
+    return true;
 }
 
 function equalIterative(a: MaybeReadonly<Json>, b: MaybeReadonly<Json>): boolean {

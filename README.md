@@ -66,6 +66,30 @@ Want to know how this library performs compared to others?
 
 Full details can be found in this [report](./dataset/results.md)
 
+### The benchmarks of Fast-JSON-Patch
+
+These are the [benchmarks](https://github.com/Starcounter-Jack/JSON-Patch/tree/master/test/spec) that
+[Fast-JSON-Patch](https://github.com/Starcounter-Jack/JSON-Patch) (MIT, © Joachim Wester) uses for itself, run on both
+libraries. They are median times per call, so lower is better.
+
+| ![Time per apply on Node](./dataset/graphs/Fast-JSON-Patch/apply-node.svg) | ![Time per apply on Bun](./dataset/graphs/Fast-JSON-Patch/apply-bun.svg) |
+|----------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| a) `apply` on Node                                                         | b) `apply` on Bun                                                        |
+| ![Time per diff on Node](./dataset/graphs/Fast-JSON-Patch/diff-node.svg)   | ![Time per diff on Bun](./dataset/graphs/Fast-JSON-Patch/diff-bun.svg)   |
+| c) `diff` on Node                                                          | d) `diff` on Bun                                                         |
+
+Fast-JSON-Patch runs with its defaults: it changes the document, puts the values of the patch into it, and does not check
+that paths exist. tiny-patch always checks the patch, and only does the first two if you ask for it (see [`apply`](#api)).
+
+The `diff` benchmarks only measure time, and none of them adds, removes or moves elements of an array. For documents that
+do, tiny-patch creates much smaller patches: see the patch sizes in the [report](./dataset/results.md).
+
+- Every run gets a new document. The original ones reuse a single document, so for example `remove` has nothing left to
+  remove after the first run.
+- `generate` compares a document with an earlier copy, and then updates that copy. With tiny-patch, that is `diff`
+  followed by `apply`.
+- The benchmarks with `invertible = true` are left out, because tiny-patch has no such option.
+
 ## API
 
 ### `diff(input: Json | undefined, output: Json | undefined, opts?: DiffOptions): Patch`
@@ -102,9 +126,33 @@ When a "move" op renames a key within the same parent object, preserve the key's
 position instead of moving it to the end (the standard remove+add behavior). Disabled by
 default since it costs an extra rebuild of the parent object.
 
+#### `opts.mutate = false`
+
+Change `target` itself instead of a deep copy of it. This saves the time and memory of the copy, which is
+most of the work when a small patch changes a large document.
+
+```ts
+let doc = { first: 'Jake' };
+doc = apply(doc, [{ op: 'add', path: '/last', value: 'Holland' }], { mutate: true });
+```
+
+- Always use the returned value. An operation on the root (path `""`) can return a different value than `target`.
+- If an operation fails, the changes of the operations before it stay in `target`. The failed operation changes nothing.
+- `target` must not be frozen, and must not use the same object in two places: a change to one would show in both.
+- The patch is never changed, and its values are still copied into the document, unless you set `opts.reusePatchValues`.
+
+#### `opts.reusePatchValues = false`
+
+Put the values of the patch into the document itself instead of deep copies of them. This is faster when a patch adds
+or replaces large objects or arrays. It works with and without `mutate`.
+
+Only use it for a patch you don't need afterwards, such as one you just parsed: the document shares its values, so
+later changes to the document also change the patch, and applying it again can give a different result. The values must
+not be frozen, and the patch must not use the same object in two places.
+
 </details>
 
-Takes a given patch and applies the operations to a deep copy of the target,
+Takes a given patch and applies the operations to a deep copy of the target (or to the target itself with `opts.mutate`),
 it returns the final modified outcome of all the patches.
 
 A value of `undefined` is a special root case in which a delete operation has taken place on the root.
