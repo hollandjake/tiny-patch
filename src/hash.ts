@@ -33,18 +33,6 @@ function addPair(sum: number, pairHash: number): number {
     return (sum + (h ^ (h >>> 13))) | 0;
 }
 
-function hashPrimitive(h: number, val: Json): number {
-    if (val === null) return mix(h, NULL_TAG);
-    switch (typeof val) {
-        case "boolean":
-            return mix(h, val ? TRUE_TAG : FALSE_TAG);
-        case "number":
-            return hashNumber(h, val);
-        default:
-            return mixString(mix(h, STRING_TAG), val as string);
-    }
-}
-
 /**
  * Hashes a JSON value by its content. Equal values always hash the same, whatever the order of their object keys.
  */
@@ -114,7 +102,7 @@ function hashIterative(root: JsonArray | JsonObject, rootSeed: number): number {
                 stack.push(createFrame(child, seed));
                 continue;
             }
-            result = hashPrimitive(seed, child);
+            result = hashRecursive(child, seed);
         } else {
             result =
                 keys === undefined ? mix(frame.running, ARRAY_TAG) : mix(frame.seed, mix(frame.running, OBJECT_TAG));
@@ -129,7 +117,7 @@ function hashIterative(root: JsonArray | JsonObject, rootSeed: number): number {
 function hashPart(h: number, val: Json, cache: HashCache | undefined): number {
     if (typeof val === "number") return hashNumber(h, val);
     if (typeof val === "string") return mixString(mix(h, STRING_TAG), val);
-    if (val === null || typeof val !== "object") return hashPrimitive(h, val);
+    if (val === null || typeof val !== "object") return hashRecursive(val, h);
     const nested = (cache === undefined ? undefined : cache.get(val)) ?? hashContainer(val, cache);
     const scrambled = Math.imul(nested ^ (nested >>> 15), 0x9e3779b1);
     return Math.imul(mix(h, scrambled) ^ (scrambled >>> 13), 0x85ebca6b);
@@ -172,19 +160,18 @@ export type HashCache = WeakMap<object, number>;
 
 export type HashFn = (val: Json) => number;
 
-export interface LazyHashContext {
+export interface HashContext {
     hash: HashFn;
     cache: HashCache | undefined;
     arrayDepth?: number | undefined;
     differences?: Map<unknown, unknown> | undefined;
 }
 
-export interface HashContext extends LazyHashContext {
-    cache: HashCache;
-}
-
-export function cachedHash<T>(value: T, ctx: LazyHashContext): number {
-    if (value === null || typeof value !== "object") return ctx.hash(value as Json);
+export function cachedHash<T>(value: T, ctx: HashContext): number {
+    if (value === null || typeof value !== "object") {
+        const h = ctx.hash(value as Json);
+        return ctx.arrayDepth === undefined ? h : h | 0;
+    }
     ctx.cache ??= new WeakMap();
     let h = ctx.cache.get(value as object);
     if (h === undefined) {

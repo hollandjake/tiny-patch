@@ -207,7 +207,7 @@ describe("cachedHash", () => {
         const ctx: HashContext = { hash, cache: new WeakMap() };
         const obj = { a: 1 };
         const first = cachedHash(obj, ctx);
-        expect(ctx.cache.get(obj)).toBe(first);
+        expect(ctx.cache?.get(obj)).toBe(first);
         (obj as { a: number }).a = 2;
         expect(cachedHash(obj, ctx)).toBe(first);
     });
@@ -217,7 +217,7 @@ describe("cachedHash", () => {
         const a = { x: 1 };
         const b = { x: 1 };
         cachedHash(a, ctx);
-        expect(ctx.cache.has(b)).toBe(false);
+        expect(ctx.cache?.has(b)).toBe(false);
         expect(cachedHash(b, ctx)).toBe(hash(b));
     });
 });

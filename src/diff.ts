@@ -1,6 +1,6 @@
 import { deepClone } from "./deepClone";
 import { deepEquals, deepEqualsOnce } from "./deepEquals";
-import type { HashFn, LazyHashContext } from "./hash";
+import type { HashContext, HashFn } from "./hash";
 import { cachedHash, hash } from "./hash";
 import { type Maxi, type Mini, minify } from "./patch";
 import { encodeSegment } from "./pointer";
@@ -51,7 +51,7 @@ export function diff(
     if (oldJson === newJson) return [];
 
     const hashFn = options?.hash ?? hash;
-    const hashCtx: LazyHashContext = {
+    const hashCtx: HashContext = {
         hash: hashFn,
         cache: undefined,
         differences: undefined,
@@ -83,12 +83,7 @@ export function diff(
 
     const patch = pendingPatch as Maxi.Patch;
 
-    switch (options?.transform) {
-        case "minify":
-            return minify(patch);
-        default:
-            return patch;
-    }
+    return options?.transform === "minify" ? minify(patch) : patch;
 }
 
 function recordUnchanged(
@@ -133,7 +128,7 @@ function recordArray(unchanged: Unchanged, path: string, values: MaybeReadonly<J
     else unchanged.arrays.push(array);
 }
 
-function recordUnchangedArrays(unchanged: Unchanged, gathered: UnchangedList, hashCtx: LazyHashContext): void {
+function recordUnchangedArrays(unchanged: Unchanged, gathered: UnchangedList, hashCtx: HashContext): void {
     if (unchanged.arrays === undefined) return;
 
     for (const { path, values, changed } of unchanged.arrays) {
@@ -146,7 +141,7 @@ function recordUnchangedArrays(unchanged: Unchanged, gathered: UnchangedList, ha
     unchanged.arrays = undefined;
 }
 
-function gatherUnchanged(unchanged: Unchanged, hashCtx: LazyHashContext): UnchangedList {
+function gatherUnchanged(unchanged: Unchanged, hashCtx: HashContext): UnchangedList {
     if (unchanged.gathered !== undefined) return unchanged.gathered;
 
     const gathered: UnchangedList = { paths: [], hashes: [], values: [] };
@@ -162,7 +157,7 @@ function generateUnchanged(
     newJson: MaybeReadonly<Json | undefined>,
     unchanged: UnchangedList,
     path: string,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): void {
     if (deepEqualsOnce(oldJson, newJson, hashCtx)) {
         recordUnchanged(unchanged, cachedHash(newJson, hashCtx), path, newJson as MaybeReadonly<Json>);
@@ -177,7 +172,7 @@ function generateUnchangedMembers(
     newJson: MaybeReadonly<JsonObject>,
     unchanged: UnchangedList,
     path: string,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): void {
     try {
         for (const key of Object.keys(oldJson)) {
@@ -202,7 +197,7 @@ function generateDiff(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): void {
     if (oldJson === newJson) return;
 
@@ -210,12 +205,10 @@ function generateDiff(
     const isNewArray = Array.isArray(newJson);
 
     if (isOldArray && isNewArray) {
-        const length = patches.ops.length;
         try {
             generateArrayDiff(oldJson, newJson, unchanged, patches, path, hashCtx);
         } catch (e) {
             if (!(e instanceof RangeError)) throw e;
-            patches.ops.fill(MOVED, length);
             generateDeepFallback(oldJson, newJson, patches, path);
         }
         return;
@@ -249,7 +242,7 @@ function generateObjectDiff(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): void {
     const oldKeys = Object.keys(oldJson);
     const newKeys = Object.keys(newJson);
@@ -277,29 +270,40 @@ function generateObjectDiff(
         if (hasOwn(oldJson, newKey)) continue;
 
         const newVal = newJson[newKey];
-
-        const gathered = gatherUnchanged(unchanged, hashCtx);
-        recordUnchangedArrays(unchanged, gathered, hashCtx);
-
-        if (gathered.hashes.length > 0) {
-            const match = findUnchanged(unchanged, cachedHash(newVal, hashCtx));
-            if (match !== undefined && canCopy(match.value, newVal, unchanged, hashCtx)) {
-                const newPath = `${path}/${encodeSegment(newKey)}`;
-                patches.ops.push({ op: "copy", path: newPath, from: match.path });
-                if (!deepEqualsOnce(match.value, newVal, hashCtx)) {
-                    generateDiff(match.value, newVal, unchanged, patches, newPath, hashCtx);
-                }
-                continue;
-            }
+        const newPath = `${path}/${encodeSegment(newKey)}`;
+        let source = findSource(newVal, unchanged, patches, hashCtx, true);
+        const isEdited = source === undefined && hashCtx.hash !== hash;
+        if (isEdited) source = findSource(newVal, unchanged, patches, hashCtx, false);
+        if (source === undefined) {
+            patches.ops.push({ op: "add", path: newPath, value: deepClone<Json>(newVal) });
+            continue;
         }
-
-        const oldPath = unchanged.removedCount > 0 ? takeRemoved(newVal, unchanged, patches) : undefined;
-        if (oldPath !== undefined) {
-            patches.ops.push({ op: "move", from: oldPath, path: `${path}/${encodeSegment(newKey)}` });
-        } else {
-            patches.ops.push({ op: "add", path: `${path}/${encodeSegment(newKey)}`, value: deepClone<Json>(newVal) });
-        }
+        patches.ops.push({ op: source.op, from: source.path, path: newPath });
+        if (isEdited) generateDiff(source.value, newVal, unchanged, patches, newPath, hashCtx);
     }
+}
+
+type Source = { op: "move" | "copy"; path: string; value: MaybeReadonly<Json | undefined> };
+
+function findSource(
+    value: MaybeReadonly<Json>,
+    unchanged: Unchanged,
+    patches: PatchScope,
+    hashCtx: HashContext,
+    isExact: boolean,
+): Source | undefined {
+    const removed = unchanged.removedCount > 0 ? takeRemoved(value, unchanged, patches, hashCtx, isExact) : undefined;
+    if (removed !== undefined) return { op: "move", path: removed.path, value: removed.value };
+
+    const gathered = gatherUnchanged(unchanged, hashCtx);
+    recordUnchangedArrays(unchanged, gathered, hashCtx);
+    if (gathered.hashes.length === 0) return undefined;
+    const match = findUnchanged(unchanged, cachedHash(value, hashCtx));
+    if (match === undefined) return undefined;
+    const canUse = isExact
+        ? deepEqualsOnce(match.value, value, hashCtx)
+        : canCopy(match.value, value, unchanged, hashCtx);
+    return canUse ? { op: "copy", path: match.path, value: match.value } : undefined;
 }
 
 const MOVED: PendingOp = { op: "remove", path: "" };
@@ -309,57 +313,111 @@ function takeRemoved(
     value: MaybeReadonly<Json | undefined>,
     unchanged: Unchanged,
     { ops, start }: PatchScope,
-): string | undefined {
+    hashCtx: HashContext,
+    isExact: boolean,
+): PendingRemoveOp | undefined {
     if (ops.length - start <= PATCH_SCAN_LENGTH) {
-        const position = findValueInPatch(value, ops, start);
-        const op = ops[position];
-        if (op?.op !== "remove" || hasAffecting(op.path, ops, position + 1)) return undefined;
+        const position = findValueInPatch(value, ops, start, hashCtx, isExact);
+        const op = ops[position] as PendingRemoveOp | undefined;
+        if (op === undefined || hasAffecting(op.path, ops, position + 1)) return undefined;
         ops.splice(position, 1);
         unchanged.removedCount--;
-        return op.path;
+        return op;
     }
 
     unchanged.patchIndex ??= {
-        removes: new ValueMap(),
-        repeated: undefined,
-        indexed: 0,
-        removesIndexed: 0,
-        others: undefined,
+        values: createRemovedIndex([]),
+        containers: undefined,
         parents: [],
+        lastAffecting: -1,
         path: "",
         node: createPathNode(0, undefined),
     };
     const index = unchanged.patchIndex;
-    if (index.removesIndexed < unchanged.removedCount) indexRemoves(ops, unchanged.removedCount, index);
-    const same = index.repeated?.get(value);
-    const position = same === undefined ? index.removes.get(value) : findRepeated(same, ops, start);
+    const isValueContainer = isContainer(value);
+    if (isValueContainer) index.containers ??= createRemovedIndex(hashCtx.hash === hash ? findMembers(value) : []);
+    const removed = isValueContainer ? (index.containers as RemovedIndex) : index.values;
+    if (removed.count < unchanged.removedCount)
+        indexRemoves(ops, unchanged.removedCount, removed, isValueContainer, hashCtx);
+    const key = isValueContainer ? containerKey(value, removed, hashCtx) : value;
+    const same = removed.repeated?.get(key);
+    const position = same === undefined ? removed.positions.get(key) : findRepeated(same, ops, start);
     if (position === undefined || position < start || ops[position] === MOVED) return undefined;
+    const taken = ops[position] as PendingRemoveOp;
+    if (isValueContainer && isExact && !deepEquals(taken.value, value)) return undefined;
 
     indexPaths(ops, index);
-    const firstOther = findFrom(index.others?.get(value), start);
-    if (firstOther < position || hasIndexedAffecting(position, index)) return undefined;
-    const { path } = ops[position];
+    if (hasIndexedAffecting(position, index)) return undefined;
     ops[position] = MOVED;
-    return path;
+    return taken;
 }
 
-function indexRemoves(ops: PendingOp[], count: number, index: PatchIndex): void {
-    for (; index.removesIndexed < count && index.indexed < ops.length; index.indexed++) {
-        const op = ops[index.indexed];
+function isContainer(value: MaybeReadonly<Json | undefined>): value is MaybeReadonly<JsonObject | JsonArray> {
+    return typeof value === "object" && value !== null;
+}
+
+function createRemovedIndex(members: string[][]): RemovedIndex {
+    return { members, member: 0, positions: new ValueMap(), repeated: undefined, next: 0, count: 0 };
+}
+
+const MAX_MEMBERS = 4;
+const MAX_MEMBER_DEPTH = 3;
+
+function findMembers(
+    value: MaybeReadonly<JsonObject | JsonArray>,
+    path: string[] = [],
+    members: string[][] = [],
+): string[][] {
+    for (const key in value) {
+        if (members.length === MAX_MEMBERS) break;
+        const member: MaybeReadonly<Json> = value[key as never];
+        if (typeof member === "string" || typeof member === "number") members.push([...path, key]);
+        else if (isContainer(member) && path.length + 1 < MAX_MEMBER_DEPTH)
+            findMembers(member, [...path, key], members);
+    }
+    return members;
+}
+
+function containerKey(
+    value: MaybeReadonly<JsonObject | JsonArray>,
+    { members, member }: RemovedIndex,
+    hashCtx: HashContext,
+): unknown {
+    if (member < members.length) {
+        let found: MaybeReadonly<Json | undefined> = value;
+        for (const key of members[member]) found = isContainer(found) ? found[key as never] : undefined;
+        if (typeof found === "string" || typeof found === "number") return found;
+    }
+    return cachedHash(value, hashCtx);
+}
+
+function indexRemoves(
+    ops: PendingOp[],
+    count: number,
+    removed: RemovedIndex,
+    isForContainers: boolean,
+    hashCtx: HashContext,
+): void {
+    for (; removed.count < count && removed.next < ops.length; removed.next++) {
+        const op = ops[removed.next];
         if (op.op !== "remove" || !("value" in op)) continue;
-        index.removesIndexed++;
-        if (Number.isNaN(op.value)) continue;
-        if (index.repeated === undefined) {
-            if (!index.removes.set(op.value, index.indexed)) continue;
-            index.repeated = new ValueMap();
-            index.removes = new ValueMap();
-            index.indexed = -1;
-            index.removesIndexed = 0;
+        removed.count++;
+        const { value } = op;
+        if (isContainer(value) !== isForContainers) continue;
+        const key = isContainer(value) ? containerKey(value, removed, hashCtx) : value;
+        if (Number.isNaN(key)) continue;
+        if (removed.repeated === undefined) {
+            if (!removed.positions.set(key, removed.next)) continue;
+            if (removed.member >= removed.members.length) removed.repeated = new ValueMap();
+            else removed.member = removed.next > ops.length / 4 ? removed.members.length : removed.member + 1;
+            removed.positions = new ValueMap();
+            removed.next = -1;
+            removed.count = 0;
             continue;
         }
-        const same = index.repeated.get(op.value);
-        if (same === undefined) index.repeated.set(op.value, { positions: [index.indexed], first: 0, next: undefined });
-        else same.positions.push(index.indexed);
+        const same = removed.repeated.get(key);
+        if (same === undefined) removed.repeated.set(key, { positions: [removed.next], first: 0, next: undefined });
+        else same.positions.push(removed.next);
     }
 }
 
@@ -389,10 +447,6 @@ function lowerBound(positions: number[], start: number, from: number): number {
     return low;
 }
 
-function findFrom(positions: number[] | undefined, start: number): number {
-    return positions?.[lowerBound(positions, start, 0)] ?? Infinity;
-}
-
 function indexPaths(ops: PendingOp[], index: PatchIndex): void {
     const { parents } = index;
     for (let position = parents.length; position < ops.length; position++) {
@@ -400,11 +454,6 @@ function indexPaths(ops: PendingOp[], index: PatchIndex): void {
         const isRemove = op.op === "remove";
         parents.push(op === MOVED ? undefined : indexPath(op.path, position, isRemove, index));
         if ("from" in op) indexPath(op.from, position, false, index);
-        if (isRemove || !("value" in op) || (typeof op.value === "object" && op.value !== null)) continue;
-        index.others ??= new ValueMap();
-        const same = index.others.get(op.value);
-        if (same === undefined) index.others.set(op.value, [position]);
-        else same.push(position);
     }
 }
 
@@ -433,15 +482,18 @@ function indexPath(path: string, position: number, isRemove: boolean, index: Pat
     index.node = node;
     if (node.length < end) return undefined;
 
-    if (isDigit(path.charCodeAt(end + 1))) node.lastIndexed = position;
     const changed = node.children?.get(path.slice(end));
     if (changed !== undefined) changed.last = position;
+    const isIndexed = isDigit(path.charCodeAt(end + 1));
+    if (isIndexed) node.lastIndexed = position;
+    if (isIndexed || changed !== undefined) index.lastAffecting = position;
     return node;
 }
 
 function findNearestNode(path: string, end: number, index: PatchIndex): PathNode {
     let node = index.node;
-    let shared = 0;
+    const known = Math.min(node.length, end);
+    let shared = path.slice(0, known) === index.path.slice(0, known) ? known : 0;
     while (shared < end && path.charCodeAt(shared) === index.path.charCodeAt(shared)) shared++;
     if (node.length === end && shared === end) return node;
     while (node.parent !== undefined && (node.length > shared || path.charCodeAt(node.length) !== SLASH)) {
@@ -450,8 +502,9 @@ function findNearestNode(path: string, end: number, index: PatchIndex): PathNode
     return node;
 }
 
-function hasIndexedAffecting(position: number, { parents }: PatchIndex): boolean {
+function hasIndexedAffecting(position: number, { parents, lastAffecting }: PatchIndex): boolean {
     const parent = parents[position];
+    if (parent !== undefined && lastAffecting <= position) return false;
     if (parent === undefined || parent.last > position) return true;
     for (let node = parent.parent; node !== undefined; node = node.parent) {
         if (node.last > position || node.lastIndexed > position) return true;
@@ -463,7 +516,7 @@ function canCopy(
     source: MaybeReadonly<Json>,
     value: MaybeReadonly<Json>,
     unchanged: Unchanged,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): boolean {
     if (deepEqualsOnce(source, value, hashCtx)) return true;
     if (hashCtx.hash === hash || unchanged.editedCopies?.has(source)) return false;
@@ -472,12 +525,30 @@ function canCopy(
     return true;
 }
 
-function findValueInPatch(newValue: MaybeReadonly<Json | undefined>, ops: PendingOp[], start: number): number {
+function findValueInPatch(
+    newValue: MaybeReadonly<Json | undefined>,
+    ops: PendingOp[],
+    start: number,
+    hashCtx: HashContext,
+    isExact: boolean,
+): number {
+    const isNewContainer = isContainer(newValue);
     for (let i = start, l = ops.length; i < l; i++) {
         const p = ops[i];
-        if ("value" in p && p.value === newValue) return i;
+        if (p.op !== "remove" || !("value" in p)) continue;
+        if (p.value === newValue || (isNewContainer && isSameContainer(p.value, newValue, hashCtx, isExact))) return i;
     }
     return -1;
+}
+
+function isSameContainer(
+    a: MaybeReadonly<Json | undefined>,
+    b: MaybeReadonly<Json>,
+    hashCtx: HashContext,
+    isExact: boolean,
+): boolean {
+    if (!isContainer(a)) return false;
+    return isExact ? isSameElement(a, b) : cachedHash(a, hashCtx) === cachedHash(b, hashCtx);
 }
 
 function hasAffecting(path: string, ops: PendingOp[], start: number): boolean {
@@ -514,11 +585,10 @@ function generateArrayDiff(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): void {
-    if (oldJson.length === 0 && newJson.length === 0) return;
-
     if (oldJson.length === 0) {
+        if (newJson.length === 0) return;
         patches.ops.push({ op: "replace", path, value: deepClone<Json>(newJson) });
         return;
     }
@@ -566,7 +636,7 @@ function diffElement(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): void {
     if (typeof from !== "object" || from === null || typeof to !== "object" || to === null) {
         patches.ops.push({ op: "replace", value: deepClone<Json>(to), path });
@@ -587,7 +657,7 @@ function findChanges(
     start: number,
     oldEnd: number,
     newEnd: number,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): Change[] {
     const changes: Change[] = [];
     let source = start;
@@ -643,7 +713,7 @@ function mayMoveOrCopy(
     oldJson: MaybeReadonly<JsonArray>,
     newJson: MaybeReadonly<JsonArray>,
     changes: Change[],
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): boolean {
     let created = 0;
     for (const { op } of changes) if (op !== "remove") created++;
@@ -654,7 +724,7 @@ function mayMoveOrCopy(
         if (repeats !== undefined) return repeats;
         const seen = new ValueMap<true>();
         const isRepeated = (value: MaybeReadonly<Json>): boolean =>
-            seen.set(typeof value === "object" ? cachedHash(value, hashCtx) | 0 : value, true);
+            seen.set(typeof value === "object" ? cachedHash(value, hashCtx) : value, true);
         return changes.some(
             ({ op, source, index }) => isRepeated(oldJson[source]) || (op === "replace" && isRepeated(newJson[index])),
         );
@@ -731,7 +801,7 @@ function transformArray(
     unchanged: Unchanged,
     patches: PatchScope,
     path: string,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
 ): void {
     if (hashCtx.arrayDepth !== undefined) hashCtx.arrayDepth++;
     const sources = new Int32Array(newJson.length).fill(-1);
@@ -824,7 +894,7 @@ function matchRuns(
 function matchElements(
     oldJson: MaybeReadonly<JsonArray>,
     newJson: MaybeReadonly<JsonArray>,
-    hashCtx: LazyHashContext,
+    hashCtx: HashContext,
     sources: Int32Array,
     targets: Int32Array,
     skipMatched: boolean,
@@ -834,7 +904,7 @@ function matchElements(
     const counts = new Int32Array(newJson.length);
     for (let index = 0; index < newJson.length; index++) {
         if (skipMatched && sources[index] !== -1) continue;
-        const hash = cachedHash(newJson[index], hashCtx) | 0;
+        const hash = cachedHash(newJson[index], hashCtx);
         const first = firstByHash.get(hash) ?? index;
         if (first === index) firstByHash.set(hash, index);
         firstEqual[index] = first;
@@ -844,27 +914,23 @@ function matchElements(
     const oldGroups = new Int32Array(oldJson.length).fill(-1);
     const nextInGroup = new Int32Array(oldJson.length);
     const firstInGroup = new Int32Array(newJson.length).fill(-1);
-    let hasRepeats = false;
     for (let index = oldJson.length - 1; index >= 0; index--) {
         if (targets[index] !== -1) continue;
-        const group = firstByHash.get(cachedHash(oldJson[index], hashCtx) | 0);
+        const group = firstByHash.get(cachedHash(oldJson[index], hashCtx));
         if (group === undefined) continue;
         oldGroups[index] = group;
         nextInGroup[index] = firstInGroup[group];
         firstInGroup[group] = index;
-        if (counts[group] > 1 || nextInGroup[index] !== -1) hasRepeats = true;
     }
 
-    if (hasRepeats) {
-        for (let index = 0; index < newJson.length; index++) {
-            const only = firstInGroup[index];
-            if (only === -1 || counts[index] > 1 || nextInGroup[only] !== -1 || sources[index] !== -1) continue;
-            sources[index] = only;
-            targets[only] = index;
-        }
-        matchNeighbours(oldGroups, firstEqual, sources, targets, 1);
-        matchNeighbours(oldGroups, firstEqual, sources, targets, -1);
+    for (let index = 0; index < newJson.length; index++) {
+        const only = firstInGroup[index];
+        if (only === -1 || counts[index] > 1 || nextInGroup[only] !== -1 || sources[index] !== -1) continue;
+        sources[index] = only;
+        targets[only] = index;
     }
+    matchNeighbours(oldGroups, firstEqual, sources, targets, 1);
+    matchNeighbours(oldGroups, firstEqual, sources, targets, -1);
 
     for (let index = 0; index < newJson.length; index++) {
         if (sources[index] !== -1) continue;
@@ -1021,8 +1087,9 @@ function findMovingElements(sources: Int32Array, targets: Int32Array): Uint8Arra
     return moving;
 }
 
-type PendingOp =
-    Maxi.AddOp | (Maxi.RemoveOp & { value?: MaybeReadonly<Json> }) | Maxi.ReplaceOp | Maxi.MoveOp | Maxi.CopyOp;
+type PendingRemoveOp = Maxi.RemoveOp & { value?: MaybeReadonly<Json> };
+
+type PendingOp = Maxi.AddOp | PendingRemoveOp | Maxi.ReplaceOp | Maxi.MoveOp | Maxi.CopyOp;
 
 type UnchangedList = { paths: string[]; hashes: number[]; values: MaybeReadonly<Json>[] };
 
@@ -1051,13 +1118,20 @@ type PathNode = {
 
 type Positions = { positions: number[]; first: number; next: number[] | undefined };
 
-type PatchIndex = {
-    removes: ValueMap<number>;
+type RemovedIndex = {
+    members: string[][];
+    member: number;
+    positions: ValueMap<number>;
     repeated: ValueMap<Positions> | undefined;
-    indexed: number;
-    removesIndexed: number;
-    others: ValueMap<number[]> | undefined;
+    next: number;
+    count: number;
+};
+
+type PatchIndex = {
+    values: RemovedIndex;
+    containers: RemovedIndex | undefined;
     parents: (PathNode | undefined)[];
+    lastAffecting: number;
     path: string;
     node: PathNode;
 };
